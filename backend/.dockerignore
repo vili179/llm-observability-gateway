@@ -1,9 +1,11 @@
-node_modules
-dist
-coverage
+# Secrets are passed at run time and must never be copied into an image layer.
 .env
 .env.*
 !.env.example
-.git
+
+node_modules
+dist
+coverage
 test
+.git
 *.md

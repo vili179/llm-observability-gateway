@@ -1,0 +1,58 @@
+# Runs the whole stack with simulated providers, so no provider key is needed:
+#
+#   export API_KEY=$(openssl rand -hex 24) ADMIN_API_KEY=$(openssl rand -hex 24)
+#   docker compose up --build
+#
+# Then open http://localhost:8080. For real providers, also set PROVIDER_MODE=real and each
+# provider's key and model, for example with: docker compose --env-file backend/.env up --build
+name: llm-obs
+
+services:
+  mongo:
+    image: mongo:8
+    # Deliberately no "ports": this database has no password, so only the other services on
+    # this private network may reach it. To inspect it: docker compose exec mongo mongosh
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  backend:
+    build: ./backend
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      MONGODB_URI: mongodb://mongo:27017
+      MONGODB_DB: ${MONGODB_DB:-llm_observability}
+      # No defaults: a well-known key would be worse than a stack that refuses to start.
+      API_KEY: ${API_KEY:?set API_KEY, for example with openssl rand -hex 24}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?set ADMIN_API_KEY to a different value than API_KEY}
+      PROVIDER_MODE: ${PROVIDER_MODE:-mock}
+      # The backend treats an empty value as "not set".
+      PROVIDER_ORDER: ${PROVIDER_ORDER:-}
+      MOCK_PROVIDERS: ${MOCK_PROVIDERS:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+    # Longer than the server's own shutdown deadline (3 attempts of 15 s plus 5 s), so Docker
+    # does not kill it while it is still saving the last requests.
+    stop_grace_period: 60s
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    # Loopback only: the dashboard shows request metadata without a key.
+    ports:
+      - "127.0.0.1:8080:80"
+
+volumes:
+  mongo-data:

@@ -1,28 +1,20 @@
 import { once } from 'node:events';
-import { MongoClient } from 'mongodb';
 import { ConfigError, loadConfig, loadPrices } from './config.ts';
 import type { Config } from './config.ts';
 import { LlmService } from './core/llmService.ts';
 import { RequestQueue } from './core/requestQueue.ts';
 import { createApp } from './http/app.ts';
 import { buildProviders } from './providers/build.ts';
-import { MongoRequestStore } from './store/mongoRequestStore.ts';
+import { connectMongoStore } from './store/connect.ts';
+import type { StoreConnection } from './store/connect.ts';
 import { InMemoryRequestStore } from './store/requestStore.ts';
-import type { RequestStore } from './store/requestStore.ts';
 
 const SHUTDOWN_GRACE_MS = 5_000;
 
-/** The only MongoClient in the process. It owns the connection pool, so everything shares it. */
-async function connectStore(mongo: Config['mongo']): Promise<{ store: RequestStore; close: () => Promise<void> }> {
-  if (!mongo) {
-    console.warn('MONGODB_URI is not set: requests are kept in memory and lost on restart');
-    return { store: new InMemoryRequestStore(), close: async () => {} };
-  }
-  // Fails startup when the database is unreachable. Falling back to memory would hide lost data.
-  const client = new MongoClient(mongo.uri, { serverSelectionTimeoutMS: 5_000 });
-  const store = new MongoRequestStore(client.db(mongo.dbName));
-  await store.ensureIndexes();
-  return { store, close: () => client.close() };
+async function connectStore(mongo: Config['mongo']): Promise<StoreConnection> {
+  if (mongo) return connectMongoStore(mongo);
+  console.warn('MONGODB_URI is not set: requests are kept in memory and lost on restart');
+  return { store: new InMemoryRequestStore(), close: async () => {} };
 }
 
 /** The composition root: the only place that reads the environment and wires real parts together. */

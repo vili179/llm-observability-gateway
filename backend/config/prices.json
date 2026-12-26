@@ -11,6 +11,12 @@
       "inputPerMTok": 0.17,
       "outputPerMTok": 0.36,
       "source": "https://console.groq.com/docs/models"
+    },
+    "openrouter:nvidia/nemotron-3.5-lightning:free": {
+      "inputPerMTok": 0.025,
+      "outputPerMTok": 0.1,
+      "source": "https://openrouter.ai/nvidia/nemotron-3.5-lightning",
+      "note": "Price of the paid variant. The :free variant used by the benchmark costs nothing."
     }
   }
 }

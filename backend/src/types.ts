@@ -111,8 +111,11 @@ export interface Stats {
     failovers: number;
     avgLatencyMs: number | null;
     p95LatencyMs: number | null;
+    /** Sums of the known counts only, so lower bounds when requestsWithUnknownTokens > 0. */
     inputTokens: number;
     outputTokens: number;
+    /** Requests without a complete token count, which includes every failed request. */
+    requestsWithUnknownTokens: number;
     /** Sum of the known costs only, so a lower bound when requestsWithUnknownCost > 0. */
     costUsd: number;
     requestsWithUnknownCost: number;

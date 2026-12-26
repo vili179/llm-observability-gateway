@@ -7,6 +7,7 @@ const STATS = {
   totals: {
     requests: 8, failed: 2, errorRate: 0.25, failovers: 3, avgLatencyMs: 420, p95LatencyMs: 900,
     inputTokens: 100, outputTokens: 200, costUsd: 0.0012, requestsWithUnknownCost: 2,
+    requestsWithUnknownTokens: 1,
   },
   providers: [
     { provider: 'groq', attempts: 5, errors: 2, skipped: 1, errorRate: 0.4, avgLatencyMs: 300, p95LatencyMs: 400 },
@@ -66,7 +67,7 @@ test('shows unknown cost as unknown and the total as a lower bound', async () =>
   render(<App />);
 
   expect(await screen.findByText('≥ $0.001200')).toBeInTheDocument();
-  expect(screen.getByText('2 requests of unknown cost')).toBeInTheDocument();
+  expect(screen.getByText('Unknown for 2 of 8')).toBeInTheDocument();
   expect(await screen.findAllByText('unknown')).not.toHaveLength(0);
 });
 
@@ -75,8 +76,25 @@ test('does not add up a total when every cost is unknown', async () => {
   mockApi({ stats: () => response({ ...STATS, totals }) });
   render(<App />);
 
-  expect(await screen.findByText('8 requests of unknown cost')).toBeInTheDocument();
+  expect(await screen.findByText('Unknown for 8 of 8')).toBeInTheDocument();
   expect(screen.queryByText(/\$0\.0/)).not.toBeInTheDocument();
+});
+
+test('shows the token total as a lower bound when some counts are unknown', async () => {
+  mockApi();
+  render(<App />);
+
+  expect(await screen.findByText('≥ 300')).toBeInTheDocument();
+  expect(screen.getByText('Unknown for 1 of 8')).toBeInTheDocument();
+});
+
+test('does not add up tokens when every count is unknown', async () => {
+  const totals = { ...STATS.totals, inputTokens: 0, outputTokens: 0, requestsWithUnknownTokens: STATS.totals.requests };
+  mockApi({ stats: () => response({ ...STATS, totals }) });
+  render(<App />);
+
+  expect(await screen.findByText('Unknown for 8 of 8')).toBeInTheDocument();
+  expect(screen.queryByText('0')).not.toBeInTheDocument();
 });
 
 test('hides prompts without a key and never stores the key', async () => {

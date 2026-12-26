@@ -18,6 +18,7 @@ const EMPTY_TOTALS: TotalsRow = {
   p95: null,
   inputTokens: 0,
   outputTokens: 0,
+  requestsWithUnknownTokens: 0,
   costUsd: 0,
   requestsWithUnknownCost: 0,
 };
@@ -104,6 +105,8 @@ export class MongoRequestStore implements RequestStore {
             // $sum ignores null, so unknown values add nothing.
             inputTokens: { $sum: '$inputTokens' },
             outputTokens: { $sum: '$outputTokens' },
+            // totalTokens is null as soon as either side is unknown.
+            requestsWithUnknownTokens: countIf({ $eq: ['$totalTokens', null] }),
             costUsd: { $sum: '$costUsd' },
             requestsWithUnknownCost: countIf({ $eq: ['$costUsd', null] }),
           },

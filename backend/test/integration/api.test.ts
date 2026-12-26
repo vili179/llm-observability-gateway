@@ -155,7 +155,7 @@ describe('POST /api/generate', () => {
     expect(res.body).toEqual(errorBody('all_providers_failed'));
 
     const stats = await request(app).get('/api/stats');
-    expect(stats.body.totals).toMatchObject({ requests: 1, failed: 1, errorRate: 1 });
+    expect(stats.body.totals).toMatchObject({ requests: 1, failed: 1, errorRate: 1, requestsWithUnknownTokens: 1 });
   });
 
   it('answers 503 when every breaker is open', async () => {

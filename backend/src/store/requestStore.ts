@@ -109,6 +109,8 @@ export class InMemoryRequestStore implements RequestStore {
         // Unknown values add nothing, so these totals are lower bounds.
         inputTokens: sum(records.map((record) => record.inputTokens ?? 0)),
         outputTokens: sum(records.map((record) => record.outputTokens ?? 0)),
+        // totalTokens is null as soon as either side is unknown.
+        requestsWithUnknownTokens: records.filter((record) => record.totalTokens === null).length,
         costUsd: sum(records.map((record) => record.costUsd ?? 0)),
         requestsWithUnknownCost: records.filter((record) => record.costUsd === null).length,
       },

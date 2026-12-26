@@ -1,175 +1,161 @@
-# LLM Observability Platform
+# LLM Observability Gateway
 
-## Introduction
+An application that depends on one LLM provider fails whenever that provider fails. This gateway sends the request to the next provider instead.
 
-A full-stack real-time observability platform for Large Language Model (LLM) APIs. It monitors and logs performance, usage, and cost metrics across multiple AI providers such as Google Gemini. Built with React, Node.js, and MongoDB, the system automatically records key details for every API transaction, including the model name (for example, gemini-1.5-flash), the input prompt, the model response, and the end-to-end latency. This platform provides clear insights into LLM performance, efficiency, and cost management.
+In a [load test with mock providers](docs/results/loadtest.md), where the first was set to fail 30% of its calls and the backups never to fail, failover raised the success rate from **70.0% to 100.0%** and added **58.9 ms** at p95 with the circuit breaker off. In a [benchmark of three real providers](docs/results/benchmark.md), 104 of 105 calls returned text (partial result, day 1 of 3).
 
-## Key Features
+The gateway stores one record per finished request, with every provider attempt, its latency and its error. A React dashboard reads these records and refreshes every 10 seconds.
 
-* **Real-time Dashboard** – Monitor LLM API performance in a Tableau-like interface
-* **Automatic Tracking** – Every API call is logged with response times and latency data
-* **Request History** – Maintain a complete audit trail of all LLM interactions
-* **Multi-Provider Ready** – Designed to support Google Gemini
+## Architecture
 
-## Technology Stack
+```mermaid
+flowchart LR
+  client[API client] --> http
+  dashboard[React dashboard] --> http
+  subgraph gateway [Gateway process]
+    http[Express API] --> queue[Request queue]
+    queue --> service[LLM service]
+    service --> breakers[One circuit breaker per provider]
+  end
+  breakers --> groq[Groq]
+  breakers --> gemini[Gemini]
+  breakers --> openrouter[OpenRouter]
+  service --> mongo[(MongoDB)]
+  http -- lists and statistics --> mongo
+```
 
-* **Backend:** Node.js with Express.js
-* **Frontend:** React
-* **Database:** MongoDB
-* **Version Control:** Git
+The providers can be replaced by mocks with a configured latency and failure rate. Tests and the load test use those mocks.
 
-I chose the MERN stack for its scalability and flexibility. It offers cross-platform code reusability and smooth compatibility among all four components through a full JavaScript development cycle from frontend to backend. React.js provides versatile features and rich UI libraries that helped me build a clean and responsive interface within tight time constraints. The stack supports fast development, real-time updates, and continuous user engagement.
+This is one request while the first provider is failing:
 
-## Architecture & Design
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant G as Gateway
+  participant A as Provider A
+  participant B as Provider B
+  participant M as MongoDB
+  C->>G: POST /api/generate
+  alt breaker of A allows the call
+    G->>A: prompt
+    A-->>G: error or timeout
+  else breaker of A is open
+    Note over G: attempt recorded as skipped
+  end
+  G->>B: prompt
+  B-->>G: answer
+  G->>M: one record with both attempts
+  G-->>C: 200 with the answer and both attempts
+```
 
-### Frontend (React + Material-UI)
+## Decisions
 
-* Single-Page Application built with React and Material-UI
-* Real-time Dashboard displaying request history, performance metrics, and statistics
-* Interactive Interface: test chat for sending prompts, clickable request history, auto-refreshing statistics
-* HTTP Polling for data refresh
+**Providers are tried in a configured order.** The version before the rebuild shuffled them for each request. A fixed order makes it predictable which provider answers and what a request costs. The first provider takes all the traffic while it is healthy. Code: [`llmService.ts`](backend/src/core/llmService.ts).
 
-### Backend (Node.js + Express)
+**An open breaker admits one trial call.** After the cool-down, one request tests the provider and the others skip it. The alternative was to let all waiting requests through. That burst could overload a provider that is just recovering. Code: [`circuitBreaker.ts`](backend/src/core/circuitBreaker.ts).
 
-* RESTful API Server with JSON and CORS middleware
-* API Endpoints:
+**A failed request returns an error status and is still stored.** The caller gets 502 when every provider failed, or 503 when every breaker is open. The old version [answered 200 and stored nothing](docs/baseline.md), so its error rate could not include these failures. Code: [`app.ts`](backend/src/http/app.ts).
 
-  * `POST /api/generate` – Send prompts to Gemini API
-  * `GET /api/history` – Retrieve request history
-  * `GET /api/stats` – Get aggregated statistics
-  * `GET /api/health` – Health check
-* GeminiService handles LLM API communication with latency tracking and error handling
+**The answer survives a failed database write.** The response then carries `persisted: false`, and the server logs the error. Returning a 500 would discard an answer that the provider has already generated. The cost is a missing record in the statistics. Code: [`llmService.ts`](backend/src/core/llmService.ts).
 
-### Database (MongoDB)
+**Unknown tokens and costs are `null`, not 0.** A zero would claim that the request was free. The statistics count the requests without a known cost or a complete token count, so a reader can see that the totals are lower bounds. A failed request counts as unknown. Code: [`pricing.ts`](backend/src/core/pricing.ts).
 
-* Stores requests in `llm_calls` collection with fields: `prompt`, `response`, `model`, `timestamp`, `latency`, `status`, `parameters`, `metadata`
-* On-demand connection per operation
+**Each request is one document with its attempts embedded.** The alternative was a second collection for attempts. One insert writes the whole request, so a crash cannot leave half of it behind. Statistics per provider have to unwind the attempts. Code: [`mongoRequestStore.ts`](backend/src/store/mongoRequestStore.ts).
 
-### Data Flow
+**The benchmark calls one provider per request and never retries.** With failover or retries, a second answer would replace the failure that the benchmark should count. Code: [`benchmarkRun.ts`](backend/scripts/lib/benchmarkRun.ts).
 
-1. User sends prompt via `POST /api/generate`
-2. Express server forwards request to GeminiService
-3. GeminiService calls Gemini API and tracks latency
-4. Response saved to MongoDB
-5. Frontend refreshes dashboard metrics and request history
+## Results
 
-### Design Characteristics
+### Load test: mock providers, injected failures
 
-* Modular service architecture
-* Built-in latency tracking
-* Extensible data model
-* Simple deployment
+This test measures the gateway's own code. It contains no real traffic and no real provider. Each value is the median of three rounds of 60 seconds with 20 workers.
 
+| Scenario | Success rate | p95 latency |
+|---|--:|--:|
+| A: three healthy providers | 100.0% | 72.8 ms |
+| B: one provider that fails 30% of calls, no failover | 70.0% | 72.2 ms |
+| C: failover on, breaker off | 100.0% | 131.7 ms |
+| D: failover on, breaker on | 100.0% | 71.7 ms |
 
-## Step-by-Step Local Setup
+- Failover added 58.9 ms to p95 (C minus A), because the failed call has to finish first.
+- With the breaker on, the difference from A was smaller than the variation between rounds.
+- A failed mock call takes about 60 ms. A real timeout takes up to 15 seconds, so failover from it costs far more.
 
-### Prerequisites
+Sources: [results and method](docs/results/loadtest.md), [raw files](docs/results/loadtest/), [script](backend/scripts/loadtest-suite.ts).
 
-* Node.js v16+
-* MongoDB (local or Atlas)
-* Gemini API Key ([Google AI Studio](https://aistudio.google.com/))
+### Benchmark: real providers, partial result
 
-### Backend Setup
+This is day 1 of 3. The same 35 prompts went to each provider on 2026-12-26.
+
+| Provider | Model | Calls | Answered | p50 latency | p95 latency |
+|---|---|--:|--:|--:|--:|
+| Groq | `openai/gpt-oss-20b` | 35 | 35 | 385 ms | 790 ms |
+| Gemini | `gemini-3.5-flash-lite` | 35 | 35 | 664 ms | 3151 ms |
+| OpenRouter | `nvidia/nemotron-3.5-lightning:free` | 35 | 34 | 4891 ms | 10413 ms |
+
+- Each provider ran a different model, so the table does not rank the providers.
+- "Answered" means that the provider returned text. Answer quality was not scored.
+- The one failure used all 1024 output tokens before it gave an answer.
+- Latency covers answered calls only.
+
+Sources: [results](docs/results/benchmark.md), [method](docs/results/benchmark-method.md), [script](backend/scripts/benchmark.ts).
+
+## Run it
+
+You need Docker with Compose. The default setup uses mock providers, so it needs no provider key.
+
+```bash
+export API_KEY=$(openssl rand -hex 24) ADMIN_API_KEY=$(openssl rand -hex 24)
+docker compose up --build -d --wait
+```
+
+Send a prompt from the same shell:
+
+```bash
+curl -s http://localhost:8080/api/generate \
+  -H "x-api-key: $API_KEY" -H 'content-type: application/json' \
+  -d '{"prompt": "Hello"}'
+```
+
+Then open <http://localhost:8080>. Without a key, the dashboard shows metadata but no prompts or answers. Enter the value of `API_KEY` there to see them and to send prompts.
+
+Stop the stack and delete its data:
+
+```bash
+docker compose down -v
+```
+
+[`docker-compose.yml`](docker-compose.yml) explains how to use real providers. [`backend/.env.example`](backend/.env.example) lists every setting.
+
+## Tests
+
+The tests need the Node version in [`.nvmrc`](.nvmrc).
 
 ```bash
 cd backend
-npm install
-cp .env.example .env
-# Edit .env with your Gemini API key and MongoDB URI
-npm start
-```
-
-**backend/.env.example**
-
-```env
-MONGODB_URI=mongodb://localhost:27017/llm_observability
-GEMINI_API_KEY=your_gemini_api_key_here
-PORT=8888
-```
-
-### Frontend Setup
-
-```bash
-cd frontend
-npm install
-npm start
-```
-
-**Access the dashboard:** [http://localhost:3000](http://localhost:3000)
-
-## Troubleshooting
-
-### Port 8888 already in use
-```bash
-# Find and kill process using port 8888
-lsof -ti:8888 | xargs kill -9
-```
-
-## Project Screenshot
-![LLM Observability Platform](https://github.com/user-attachments/assets/d2ccefa7-0dba-4e5f-a908-a19c07911715)
-
-## API Documentation
-
-### POST /api/generate
-
-Send prompt to Gemini AI
-
-```json
-{
-  "prompt": "Your question here"
-}
-```
-
-### GET /api/history
-
-Get all LLM request history
-
-### GET /api/stats
-
-Get total requests and average latency
-
-```json
-{
-  "total": 150,
-  "avgLatency": 1200
-}
-```
-
-### GET /api/health
-
-Check if server is running
-
-```json
-{
-  "status": "ok"
-}
-```
-
-## Testing
-
-### Running Tests
-```bash
-# Run all tests
+npm ci
 npm test
-
-# Run unit tests only
-npx jest tests/unit/
-
-# Run integration tests only  
-npx jest tests/integration/
 ```
 
-### Test Coverage
-- Gemini Service unit tests
-- API health check integration tests
+The MongoDB tests run only when `MONGODB_URI` is set. They create a temporary database and delete it afterwards. [CI](.github/workflows/ci.yml) runs them against MongoDB 8, and it also runs the frontend tests and builds both images.
 
-### Current Test Status
-```bash
-Test Suites: 2 passed, 2 total
-Tests:       4 passed, 4 total
-```
+- One [contract test suite](backend/test/integration/storeContract.ts) runs against both the in-memory store and MongoDB.
+- The [API tests](backend/test/integration/api.test.ts) check that prompts, answers and provider error messages stay hidden without a key.
 
-## System Evolution
+## Known limits
 
-To handle a high number of requests, I would use batch processing and smart queueing. This would keep the system smooth by grouping similar requests and handling important ones first.
-In the future, I would add user profiles with personalized dashboards so users can save their favorite models or metrics. The platform could also include a plugin system that lets users add their own tools for analysis or monitoring. It could even provide personalized tips based on past data to help users write better prompts and choose the best models.
+- Breaker state, the queue and the rate window live in one process. A second instance would not share them, and a restart clears them.
+- Requests rejected by a full queue get a 503 but are not recorded. The error rate in the statistics leaves them out.
+- The timeout applies to each provider. With three providers and the default of 15 seconds, a request can take 45 seconds plus its time in the queue.
+- Statistics and request metadata are public to anyone who can reach the API.
+- All clients share one API key, so usage cannot be separated by client. A second key allows deletion only.
+- MongoDB in the Compose file has no password. The file is meant for local use.
+- Costs are estimates from [list prices](backend/config/prices.json), not billed amounts.
+
+## History
+
+- **October 2025**: first version, a take-home project with Gemini only.
+- **February 2026**: more providers, a queue and circuit breakers.
+- **December 2026**: rebuilt in TypeScript with tests. The tag `baseline-2026-12` holds the code before the rebuild.
+
+The rebuild was written with AI assistance.

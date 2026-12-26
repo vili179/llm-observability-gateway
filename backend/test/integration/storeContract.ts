@@ -96,9 +96,21 @@ export function describeStoreContract(name: string, createEmptyStore: () => Prom
         p95LatencyMs: expect.any(Number),
         inputTokens: 30,
         outputTokens: 60,
+        // The failed request only. A failed attempt before a success does not count.
+        requestsWithUnknownTokens: 1,
         costUsd: 1,
         requestsWithUnknownCost: 2,
       });
+    });
+
+    it('counts a request as unknown when either token count is missing', async () => {
+      await save(
+        record(),
+        record({ outputTokens: null, totalTokens: null }),
+        record({ inputTokens: null, outputTokens: null, totalTokens: null }),
+      );
+      const { totals } = await store.stats({ since: SINCE, bucketMinutes: 5 });
+      expect(totals).toMatchObject({ inputTokens: 20, outputTokens: 20, requestsWithUnknownTokens: 2 });
     });
 
     it('computes p95 latency', async () => {
@@ -158,6 +170,7 @@ export function describeStoreContract(name: string, createEmptyStore: () => Prom
           p95LatencyMs: null,
           inputTokens: 0,
           outputTokens: 0,
+          requestsWithUnknownTokens: 0,
           costUsd: 0,
           requestsWithUnknownCost: 0,
         },

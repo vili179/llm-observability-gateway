@@ -211,8 +211,13 @@ export default function App() {
   const providers   = stats?.providers ?? [];
   const total       = totals?.requests ?? 0;
   const totalTokens = (totals?.inputTokens ?? 0) + (totals?.outputTokens ?? 0);
+  const tokenSum    = totalTokens > 1000 ? `${(totalTokens / 1000).toFixed(1)}K` : totalTokens;
   const unknownCost = totals?.requestsWithUnknownCost ?? 0;
-  // The server adds up known costs only, so with some unknown the sum is a minimum.
+  const unknownTokens = totals?.requestsWithUnknownTokens ?? 0;
+  // The server adds up known values only, so with some unknown each sum is a minimum.
+  const tokenTotal  = total > 0 && unknownTokens === total
+    ? "unknown"
+    : `${unknownTokens > 0 ? "≥ " : ""}${tokenSum}`;
   const totalCost   = total > 0 && unknownCost === total
     ? "unknown"
     : `${unknownCost > 0 ? "≥ " : ""}${formatCost(totals?.costUsd ?? 0)}`;
@@ -304,8 +309,8 @@ export default function App() {
         <StatCard C={C} label="Requests" value={total.toLocaleString()} color={C.cyan} sub={`Last ${statsWindow}`} />
         <StatCard C={C} label="Avg Latency" value={formatMs(totals?.avgLatencyMs)} unit="ms" color={C.violet} sub={`P95: ${formatMs(totals?.p95LatencyMs)} ms`} />
         <StatCard C={C} label="Error Rate" value={formatPercent(totals?.errorRate)} color={totals?.failed > 0 ? C.red : C.green} sub={`${totals?.failed ?? 0} of ${total} failed`} />
-        <StatCard C={C} label="Total Tokens" value={totalTokens > 1000 ? (totalTokens / 1000).toFixed(1) : totalTokens} unit={totalTokens > 1000 ? "K" : ""} color={C.amber} />
-        <StatCard C={C} label="Est. Cost" value={totalCost} color={C.green} sub={unknownCost > 0 ? `${unknownCost} requests of unknown cost` : "USD at list price"} />
+        <StatCard C={C} label="Total Tokens" value={tokenTotal} color={C.amber} sub={unknownTokens > 0 ? `Unknown for ${unknownTokens} of ${total}` : "Input plus output"} />
+        <StatCard C={C} label="Est. Cost" value={totalCost} color={C.green} sub={unknownCost > 0 ? `Unknown for ${unknownCost} of ${total}` : "USD at list price"} />
         <StatCard C={C} label="Failovers" value={totals?.failovers ?? 0} color={C.violet2} sub="Needed a second attempt" />
       </div>
 

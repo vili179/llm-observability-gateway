@@ -1,19 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import { countsAgainstBreaker, toProviderError } from '../errors.ts';
+import type { RequestStore } from '../store/requestStore.ts';
 import type { Attempt, Provider, RequestRecord, Source } from '../types.ts';
 import { CircuitBreaker } from './circuitBreaker.ts';
 import type { BreakerSnapshot } from './circuitBreaker.ts';
+import { costUsd, priceKey } from './pricing.ts';
+import type { PriceTable } from './pricing.ts';
 import type { RequestQueue } from './requestQueue.ts';
 
 export interface LlmServiceDeps {
   /** In failover order: the first healthy provider answers. */
   providers: Provider[];
   queue: RequestQueue;
+  store: RequestStore;
+  prices: PriceTable;
   breaker: { failureThreshold: number; cooldownMs: number };
   /** Applies to each provider separately, so the worst case is this times the provider count. */
   attemptTimeoutMs: number;
   maxOutputTokens: number;
   now?: () => number;
+  logError?: (message: string, err: unknown) => void;
 }
 
 export interface GenerateInput {
@@ -28,6 +34,8 @@ export interface GenerateInput {
 
 export interface GenerateOutput {
   record: RequestRecord;
+  /** False when the answer is good but the store did not accept the record. */
+  persisted: boolean;
 }
 
 export interface ProviderState {
@@ -60,9 +68,11 @@ export class LlmService {
   readonly #deps: LlmServiceDeps;
   readonly #routes: Route[];
   readonly #now: () => number;
+  readonly #logError: (message: string, err: unknown) => void;
 
   constructor(deps: LlmServiceDeps) {
     this.#deps = deps;
+    this.#logError = deps.logError ?? ((message, err) => console.error(message, err));
     this.#now = deps.now ?? (() => Date.now());
     this.#routes = deps.providers.map((provider) => ({
       provider,
@@ -82,7 +92,8 @@ export class LlmService {
       (queueWaitMs) => this.#run(input, routes, createdAt, queueWaitMs),
       input.priority,
     );
-    return { record };
+    // Outside the queue slot, so a slow store does not hold back provider calls.
+    return { record, persisted: await this.#persist(record) };
   }
 
   providerStates(): ProviderState[] {
@@ -103,6 +114,17 @@ export class LlmService {
     // Dropping a misspelled name would let a benchmark quietly measure fewer providers.
     if (unknown.length > 0) throw new UnknownProviderError(unknown);
     return this.#routes.filter((route) => names.includes(route.provider.name));
+  }
+
+  /** Observability must not break the product: a store outage costs a record, not the answer. */
+  async #persist(record: RequestRecord): Promise<boolean> {
+    try {
+      await this.#deps.store.save(record);
+      return true;
+    } catch (err) {
+      this.#logError(`failed to persist request ${record.requestId}`, err);
+      return false;
+    }
   }
 
   async #run(
@@ -195,6 +217,7 @@ export class LlmService {
           latencyMs: this.#now() - startedAt,
           inputTokens: usage?.inputTokens ?? null,
           outputTokens: usage?.outputTokens ?? null,
+          costUsd: costUsd(usage, this.#deps.prices[priceKey(provider.name, provider.model)]),
         },
         text,
       };

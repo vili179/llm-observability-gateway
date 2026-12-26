@@ -1,5 +1,5 @@
 import { ProviderError } from '../src/errors.ts';
-import type { GenerateOptions, Provider, ProviderResult } from '../src/types.ts';
+import type { Attempt, GenerateOptions, Provider, ProviderResult, RequestRecord } from '../src/types.ts';
 
 /** 'ok' answers, 'hang' settles only when its signal aborts, and an error is thrown as is. */
 export type Step = 'ok' | 'hang' | ProviderError;
@@ -42,3 +42,46 @@ export class ScriptedProvider implements Provider {
 
 export const serverError = () => new ProviderError('server_error', 'HTTP 503: unavailable', 503);
 export const badRequest = () => new ProviderError('bad_request', 'HTTP 400: rejected', 400);
+
+export function attempt(overrides: Partial<Attempt> = {}): Attempt {
+  return {
+    provider: 'a',
+    model: 'a-model',
+    status: 'success',
+    errorType: null,
+    httpStatus: 200,
+    errorMessage: null,
+    startedAt: new Date('2026-01-01T00:00:00Z'),
+    latencyMs: 100,
+    inputTokens: 10,
+    outputTokens: 20,
+    costUsd: 0.5,
+    ...overrides,
+  };
+}
+
+export function record(overrides: Partial<RequestRecord> = {}): RequestRecord {
+  const attempts = overrides.attempts ?? [attempt()];
+  return {
+    requestId: 'request',
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    source: 'api',
+    status: 'success',
+    prompt: 'hi',
+    response: 'hello',
+    finalProvider: 'a',
+    finalModel: 'a-model',
+    queueWaitMs: 0,
+    latencyMs: 100,
+    attemptCount: attempts.length,
+    attempts,
+    inputTokens: 10,
+    outputTokens: 20,
+    totalTokens: 30,
+    costUsd: 0.5,
+    runId: null,
+    promptId: null,
+    requestedProviders: null,
+    ...overrides,
+  };
+}

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LlmService, UnknownProviderError } from '../../src/core/llmService.ts';
 import type { LlmServiceDeps } from '../../src/core/llmService.ts';
 import { RequestQueue } from '../../src/core/requestQueue.ts';
+import { InMemoryRequestStore, listAll } from '../../src/store/requestStore.ts';
 import type { Provider } from '../../src/types.ts';
 import { ScriptedProvider, badRequest, serverError } from '../helpers.ts';
 
@@ -16,6 +17,8 @@ function createService(providers: Provider[], overrides: Partial<LlmServiceDeps>
   return new LlmService({
     providers,
     queue: createQueue(),
+    store: new InMemoryRequestStore(),
+    prices: {},
     breaker: { failureThreshold: 3, cooldownMs: COOLDOWN_MS },
     attemptTimeoutMs: ATTEMPT_TIMEOUT_MS,
     maxOutputTokens: 256,
@@ -132,5 +135,76 @@ describe('LlmService failover', () => {
     await expect(service.generate({ prompt: 'hi', providers: ['a', 'typo'] })).rejects.toBeInstanceOf(
       UnknownProviderError,
     );
+  });
+});
+
+describe('LlmService persistence', () => {
+  it('stores one record with every attempt when all providers fail', async () => {
+    const store = new InMemoryRequestStore();
+    const service = createService(
+      [new ScriptedProvider('a', [serverError()]), new ScriptedProvider('b', [serverError()])],
+      { store },
+    );
+
+    const { record, persisted } = await service.generate({ prompt: 'hi' });
+
+    expect(persisted).toBe(true);
+    expect(record).toMatchObject({ status: 'failed', response: null, finalProvider: null, costUsd: null });
+    const stored = await listAll(store);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject(record);
+    expect(stored[0]?.attempts).toHaveLength(2);
+  });
+
+  it('computes cost from tokens and list prices', async () => {
+    const service = createService([new ScriptedProvider('a', ['ok'])], {
+      prices: { 'a:a-model': { inputPerMTok: 1, outputPerMTok: 2 } },
+    });
+
+    const { record } = await service.generate({ prompt: 'hi' });
+
+    const expected = (10 * 1 + 20 * 2) / 1_000_000;
+    expect(record.costUsd).toBe(expected);
+    expect(record.attempts[0]?.costUsd).toBe(expected);
+  });
+
+  it('reports an unknown price as null, not as free', async () => {
+    const { record } = await createService([new ScriptedProvider('a', ['ok'])]).generate({ prompt: 'hi' });
+    expect(record.costUsd).toBeNull();
+    expect(record.attempts[0]?.costUsd).toBeNull();
+  });
+
+  it('still answers when the store is down', async () => {
+    const store = new InMemoryRequestStore();
+    const failure = new Error('store is down');
+    vi.spyOn(store, 'save').mockRejectedValue(failure);
+    const logError = vi.fn();
+    const service = createService([new ScriptedProvider('a', ['ok'])], { store, logError });
+
+    const { record, persisted } = await service.generate({ prompt: 'hi' });
+
+    expect(record.response).toBe('answer from a');
+    expect(persisted).toBe(false);
+    expect(logError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(record.requestId), failure);
+  });
+
+  it('reports queue wait separately from provider latency', async () => {
+    const delays: Record<string, number> = { slow: 1_000, quick: 200 };
+    const provider: Provider = {
+      name: 'a',
+      model: 'a-model',
+      generate: async (prompt) => {
+        await new Promise((resolve) => setTimeout(resolve, delays[prompt]));
+        return { text: 'done', model: 'a-model', usage: null };
+      },
+    };
+    const service = createService([provider], { queue: createQueue(1) });
+
+    const both = Promise.all([service.generate({ prompt: 'slow' }), service.generate({ prompt: 'quick' })]);
+    await vi.advanceTimersByTimeAsync(1_200);
+    const [first, second] = await both;
+
+    expect(first.record).toMatchObject({ queueWaitMs: 0, latencyMs: 1_000 });
+    expect(second.record).toMatchObject({ queueWaitMs: 1_000, latencyMs: 200 });
   });
 });

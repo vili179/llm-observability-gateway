@@ -113,7 +113,9 @@ export interface Stats {
     p95LatencyMs: number | null;
     inputTokens: number;
     outputTokens: number;
+    /** Sum of the known costs only, so a lower bound when requestsWithUnknownCost > 0. */
     costUsd: number;
+    requestsWithUnknownCost: number;
   };
   providers: ProviderStats[];
   timeline: TimelinePoint[];

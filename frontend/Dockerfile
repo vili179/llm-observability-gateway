@@ -4,7 +4,7 @@ WORKDIR /app
 
 COPY package*.json ./
 
-# 使用 legacy-peer-deps 解决依赖冲突
+# --legacy-peer-deps works around peer dependency conflicts.
 RUN npm install --legacy-peer-deps
 
 COPY . .

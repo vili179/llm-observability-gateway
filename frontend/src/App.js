@@ -1,16 +1,14 @@
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell
 } from "recharts";
 
-const API = "http://localhost:8888";
+const POLL_MS = 10_000;
+const REQUESTS_SHOWN = 50;
+const WINDOWS = ["15m", "1h", "24h", "7d"];
 
-const MODEL_COLORS = {
-  "gemini-1.5-flash": "#00b8d4",
-  "gemini-1.5-pro":   "#8b5cf6",
-  "gemini-2.0-flash": "#10b981",
-};
+const PROVIDER_COLORS = { groq: "#f59e0b", gemini: "#00b8d4", openrouter: "#8b5cf6" };
 
 const DARK = {
   bg: "#050810", panel: "#080d1a", panelBorder: "#0e1a2e",
@@ -28,41 +26,31 @@ const LIGHT = {
   inputBg: "#f5f8ff", rowHover: "#f0f5ff",
 };
 
-function modelColor(model) {
-  return MODEL_COLORS[model] || "#00b8d4";
+const providerColor = (provider) => PROVIDER_COLORS[provider] || "#10b981";
+
+/** Paths are same-origin: the dev server and nginx both proxy /api, so no host is baked in. */
+async function callApi(path, { apiKey, ...options } = {}) {
+  const headers = {
+    ...(options.body && { "Content-Type": "application/json" }),
+    ...(apiKey && { "x-api-key": apiKey }),
+  };
+  const res = await fetch(path, { ...options, headers });
+  // A proxy in front of a stopped backend answers with text, not JSON.
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${body?.error?.message ?? "the API is unreachable"}`);
+  return body;
 }
 
-function buildTimeSeries(requests) {
-  const buckets = {};
-  requests.forEach(r => {
-    const key = Math.floor(new Date(r.timestamp).getTime() / 15000) * 15;
-    if (!buckets[key]) buckets[key] = { t: key, latencies: [], requests: 0, errors: 0, tokens: 0 };
-    buckets[key].latencies.push(r.latency || 0);
-    buckets[key].requests++;
-    if (r.status === "error") buckets[key].errors++;
-    buckets[key].tokens += r.tokens || 0;
-  });
-  return Object.values(buckets).sort((a, b) => a.t - b.t).slice(-30).map(b => ({
-    time: new Date(b.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-    latency: Math.round(b.latencies.reduce((s, v) => s + v, 0) / b.latencies.length),
-    requests: b.requests, errors: b.errors, tokens: b.tokens,
-  }));
-}
+// Null means "not known". Showing it as 0 would claim the request was free or instant.
+const formatMs = (ms) => (ms == null ? "–" : Math.round(ms).toLocaleString());
+const formatCost = (usd) => (usd == null ? "unknown" : `$${usd.toFixed(6)}`);
+const formatTokens = (tokens) => (tokens == null ? "unknown" : tokens.toLocaleString());
+const formatPercent = (rate) => (rate == null ? "–" : `${(rate * 100).toFixed(1)}%`);
 
-function buildModelBreakdown(requests) {
-  const map = {};
-  requests.forEach(r => {
-    const m = r.model || "unknown";
-    if (!map[m]) map[m] = { model: m, count: 0, totalLatency: 0, cost: 0 };
-    map[m].count++;
-    map[m].totalLatency += r.latency || 0;
-    map[m].cost += r.cost || 0;
-  });
-  return Object.values(map).map(m => ({
-    ...m,
-    avgLatency: Math.round(m.totalLatency / m.count),
-    cost: m.cost.toFixed(4),
-  }));
+function formatBucket(bucketStart, window) {
+  const date = new Date(bucketStart);
+  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return window === "7d" ? `${date.toLocaleDateString([], { month: "short", day: "numeric" })} ${time}` : time;
 }
 
 function ThemeToggle({ dark, onToggle }) {
@@ -107,7 +95,7 @@ function StatCard({ label, value, unit, color, sub, C }) {
     }}>
       <div style={{ fontSize: 11, letterSpacing: "0.15em", textTransform: "uppercase", color: C.textDim, fontFamily: "monospace" }}>{label}</div>
       <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 6 }}>
-        <span style={{ fontSize: 30, fontWeight: 700, color, fontFamily: "'Space Mono', monospace", lineHeight: 1 }}>{value}</span>
+        <span style={{ fontSize: String(value).length > 8 ? 20 : 30, fontWeight: 700, color, fontFamily: "'Space Mono', monospace", lineHeight: 1 }}>{value}</span>
         {unit && <span style={{ fontSize: 13, color: C.textDim }}>{unit}</span>}
       </div>
       {sub && <div style={{ fontSize: 12, color: C.textDim, marginTop: 4 }}>{sub}</div>}
@@ -134,67 +122,108 @@ function Panel({ title, children, style = {}, accent, C }) {
   );
 }
 
+function ErrorBanner({ children, style = {}, C }) {
+  return (
+    <div role="alert" style={{
+      padding: "10px 14px", marginBottom: 16, borderRadius: 8, fontSize: 12,
+      background: `${C.red}18`, color: C.red, border: `1px solid ${C.red}55`,
+      ...style,
+    }}>
+      {children}
+    </div>
+  );
+}
+
 export default function App() {
-  const [dark, setDark]           = useState(true);
-  const [requests, setRequests]   = useState([]);
-  const [stats, setStats]         = useState({ total: 0, avgLatency: 0 });
-  const [selected, setSelected]   = useState(null);
-  const [prompt, setPrompt]       = useState("");
-  const [sending, setSending]     = useState(false);
-  const [liveFlash, setLiveFlash] = useState(false);
-  const pollRef = useRef(null);
+  const [dark, setDark]             = useState(true);
+  const [statsWindow, setWindow]    = useState("1h");
+  const [stats, setStats]           = useState(null);
+  const [requests, setRequests]     = useState([]);
+  const [selectedId, setSelectedId] = useState(null);
+  const [prompt, setPrompt]         = useState("");
+  const [sending, setSending]       = useState(false);
+  const [liveFlash, setLiveFlash]   = useState(false);
+  const [loadError, setLoadError]   = useState(null);
+  const [sendError, setSendError]   = useState(null);
+  // In memory only: anything in localStorage can be read by every script on the page.
+  const [keyDraft, setKeyDraft]     = useState("");
+  // Applied on blur or send, so half-typed keys are not sent to the server.
+  const [apiKey, setApiKey]         = useState("");
+  const latestLoad = useRef(0);
 
   const C = dark ? DARK : LIGHT;
 
+  const load = useCallback(async () => {
+    latestLoad.current += 1;
+    const thisLoad = latestLoad.current;
+    // A slow answer for an old key or window must not overwrite a newer one.
+    const isStale = () => thisLoad !== latestLoad.current;
+    try {
+      const [nextStats, page] = await Promise.all([
+        callApi(`/api/stats?window=${statsWindow}`),
+        callApi(`/api/requests?limit=${REQUESTS_SHOWN}`, { apiKey }),
+      ]);
+      if (isStale()) return;
+      setStats(nextStats);
+      setRequests(page.items);
+      setLoadError(null);
+    } catch (e) {
+      if (!isStale()) setLoadError(e.message);
+    }
+  }, [statsWindow, apiKey]);
+
   useEffect(() => {
-    const load = async () => {
-      try {
-        const [h, s] = await Promise.all([
-          fetch(`${API}/api/history`).then(r => r.json()),
-          fetch(`${API}/api/stats`).then(r => r.json()),
-        ]);
-        setRequests(Array.isArray(h) ? h : []);
-        setStats(s);
-      } catch (e) { console.error(e); }
+    let timer = null;
+    const syncWithVisibility = () => {
+      clearInterval(timer);
+      if (document.hidden) return;
+      load();
+      timer = setInterval(load, POLL_MS);
     };
-    load();
-    pollRef.current = setInterval(load, 5000);
-    return () => clearInterval(pollRef.current);
-  }, []);
+    syncWithVisibility();
+    document.addEventListener("visibilitychange", syncWithVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", syncWithVisibility);
+    };
+  }, [load]);
 
   const handleSend = async () => {
     if (!prompt.trim() || sending) return;
     setSending(true);
+    setSendError(null);
+    setApiKey(keyDraft);
     try {
-      await fetch(`${API}/api/generate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt }),
-      });
+      await callApi("/api/generate", { method: "POST", body: JSON.stringify({ prompt }), apiKey: keyDraft });
       setPrompt("");
       setLiveFlash(true);
       setTimeout(() => setLiveFlash(false), 1500);
-      const [h, s] = await Promise.all([
-        fetch(`${API}/api/history`).then(r => r.json()),
-        fetch(`${API}/api/stats`).then(r => r.json()),
-      ]);
-      setRequests(Array.isArray(h) ? h : []);
-      setStats(s);
-    } catch (e) { console.error(e); }
-    finally { setSending(false); }
+    } catch (e) {
+      setSendError(e.message);
+    } finally {
+      setSending(false);
+      // Also after a failure, because failed requests are recorded too.
+      load();
+    }
   };
 
-  const total        = stats.total || requests.length;
-  const avgLatency   = Math.round(stats.avgLatency || 0);
-  const successCount = requests.filter(r => r.status !== "error").length;
-  const errorRate    = total > 0 ? (((total - successCount) / total) * 100).toFixed(1) : "0.0";
-  const totalTokens  = requests.reduce((s, r) => s + (r.tokens || 0), 0);
-  const totalCost    = requests.reduce((s, r) => s + (r.cost || 0), 0).toFixed(4);
-  const sorted       = [...requests].sort((a, b) => (a.latency || 0) - (b.latency || 0));
-  const p95Latency   = sorted.length ? Math.round(sorted[Math.floor(sorted.length * 0.95)]?.latency || 0) : 0;
-
-  const timeSeries     = buildTimeSeries(requests);
-  const modelBreakdown = buildModelBreakdown(requests);
+  const totals      = stats?.totals;
+  const providers   = stats?.providers ?? [];
+  const total       = totals?.requests ?? 0;
+  const totalTokens = (totals?.inputTokens ?? 0) + (totals?.outputTokens ?? 0);
+  const unknownCost = totals?.requestsWithUnknownCost ?? 0;
+  // The server adds up known costs only, so with some unknown the sum is a minimum.
+  const totalCost   = total > 0 && unknownCost === total
+    ? "unknown"
+    : `${unknownCost > 0 ? "≥ " : ""}${formatCost(totals?.costUsd ?? 0)}`;
+  const timeSeries  = (stats?.timeline ?? []).map(b => ({
+    time: formatBucket(b.bucketStart, statsWindow),
+    latency: Math.round(b.avgLatencyMs), requests: b.requests, failed: b.failed, tokens: b.totalTokens,
+  }));
+  const slowest     = Math.max(1, ...providers.map(p => p.avgLatencyMs ?? 0));
+  const selected    = requests.find(r => r.id === selectedId);
+  // The server leaves prompts out unless the key is valid, so this also covers a wrong key.
+  const contentHidden = requests.length > 0 && !("prompt" in requests[0]);
 
   const TT = ({ active, payload, label }) => {
     if (!active || !payload?.length) return null;
@@ -246,34 +275,45 @@ export default function App() {
             letterSpacing: "-0.02em",
           }}>LLM OBSERVATORY</h1>
           <div style={{ fontSize: 11, color: C.textDim, letterSpacing: "0.2em", marginTop: 3 }}>
-            GEMINI API · REAL-TIME OBSERVABILITY PLATFORM
+            MULTI-PROVIDER · LLM OBSERVABILITY PLATFORM
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11 }}>
-            <GlowDot color={liveFlash ? C.amber : C.green} />
-            <span style={{ color: liveFlash ? C.amber : C.green }}>
-              {liveFlash ? "NEW REQUEST" : "LIVE · AUTO REFRESH 5s"}
+            <GlowDot color={loadError ? C.red : liveFlash ? C.amber : C.green} />
+            <span style={{ color: loadError ? C.red : liveFlash ? C.amber : C.green }}>
+              {loadError ? "DISCONNECTED" : liveFlash ? "NEW REQUEST" : `AUTO REFRESH ${POLL_MS / 1000}s`}
             </span>
           </div>
+          <select
+            aria-label="Time window"
+            value={statsWindow}
+            onChange={e => setWindow(e.target.value)}
+            style={{ background: C.inputBg, color: C.text, border: `1px solid ${C.panelBorder}`, borderRadius: 8, padding: "7px 10px", fontFamily: "monospace", fontSize: 12 }}
+          >
+            {WINDOWS.map(w => <option key={w} value={w}>Last {w}</option>)}
+          </select>
           <ThemeToggle dark={dark} onToggle={() => setDark(d => !d)} />
         </div>
       </div>
 
+      {loadError && <ErrorBanner C={C}>Could not load the dashboard. {loadError}</ErrorBanner>}
+
       {/* Stat Cards */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 14, marginBottom: 20 }}>
-        <StatCard C={C} label="Total Requests" value={total.toLocaleString()} color={C.cyan} sub="All time" />
-        <StatCard C={C} label="Avg Latency" value={avgLatency} unit="ms" color={C.violet} sub={`P95: ${p95Latency}ms`} />
-        <StatCard C={C} label="Error Rate" value={`${errorRate}%`} color={parseFloat(errorRate) > 10 ? C.red : C.green} sub={`${total - successCount} errors`} />
+        <StatCard C={C} label="Requests" value={total.toLocaleString()} color={C.cyan} sub={`Last ${statsWindow}`} />
+        <StatCard C={C} label="Avg Latency" value={formatMs(totals?.avgLatencyMs)} unit="ms" color={C.violet} sub={`P95: ${formatMs(totals?.p95LatencyMs)} ms`} />
+        <StatCard C={C} label="Error Rate" value={formatPercent(totals?.errorRate)} color={totals?.failed > 0 ? C.red : C.green} sub={`${totals?.failed ?? 0} of ${total} failed`} />
         <StatCard C={C} label="Total Tokens" value={totalTokens > 1000 ? (totalTokens / 1000).toFixed(1) : totalTokens} unit={totalTokens > 1000 ? "K" : ""} color={C.amber} />
-        <StatCard C={C} label="Est. Cost" value={`$${totalCost}`} color={C.green} sub="USD accumulated" />
-        <StatCard C={C} label="Models Active" value={modelBreakdown.length} color={C.violet2} sub="Multi-provider" />
+        <StatCard C={C} label="Est. Cost" value={totalCost} color={C.green} sub={unknownCost > 0 ? `${unknownCost} requests of unknown cost` : "USD at list price"} />
+        <StatCard C={C} label="Failovers" value={totals?.failovers ?? 0} color={C.violet2} sub="Needed a second attempt" />
       </div>
 
       {/* Send Prompt */}
       <Panel title="Send Test Prompt" accent={C.amber} C={C} style={{ marginBottom: 16 }}>
         <div style={{ display: "flex", gap: 12, alignItems: "flex-end" }}>
           <textarea
+            aria-label="Prompt"
             value={prompt}
             onChange={e => setPrompt(e.target.value)}
             onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
@@ -303,6 +343,20 @@ export default function App() {
             {sending ? "SENDING..." : "SEND →"}
           </button>
         </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
+          <input
+            type="password"
+            aria-label="API key"
+            autoComplete="off"
+            value={keyDraft}
+            onChange={e => setKeyDraft(e.target.value)}
+            onBlur={() => setApiKey(keyDraft)}
+            placeholder="API key"
+            style={{ width: 280, background: C.inputBg, border: `1px solid ${C.panelBorder}`, borderRadius: 8, padding: "8px 12px", color: C.text, fontFamily: "monospace", fontSize: 12 }}
+          />
+          <span style={{ fontSize: 10, color: C.textDim }}>Needed to send prompts and to read them. Kept in memory until you reload.</span>
+        </div>
+        {sendError && <ErrorBanner C={C} style={{ margin: "12px 0 0" }}>{sendError}</ErrorBanner>}
         <div style={{ fontSize: 10, color: C.textDim, marginTop: 8 }}>
           Press Enter to send · Shift+Enter for new line · POST /api/generate
         </div>
@@ -310,7 +364,7 @@ export default function App() {
 
       {/* Charts Row 1 */}
       <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 16, marginBottom: 16 }}>
-        <Panel title="Latency & Request Volume · Real-Time" accent={C.cyan} C={C}>
+        <Panel title="Latency & Request Volume" accent={C.cyan} C={C}>
           <ResponsiveContainer width="100%" height={200}>
             <AreaChart data={timeSeries} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
               <defs>
@@ -324,23 +378,23 @@ export default function App() {
               <CartesianGrid stroke={C.gridLine} strokeDasharray="3 3" />
               <XAxis dataKey="time" tick={{ fontSize: 9, fill: C.textDim }} interval="preserveStartEnd" />
               <YAxis yAxisId="l" tick={{ fontSize: 9, fill: C.textDim }} />
-              <YAxis yAxisId="r" orientation="right" tick={{ fontSize: 9, fill: C.textDim }} />
+              <YAxis yAxisId="r" orientation="right" allowDecimals={false} tick={{ fontSize: 9, fill: C.textDim }} />
               <Tooltip content={<TT />} />
-              <Area yAxisId="l" type="monotone" dataKey="latency" name="Latency (ms)" stroke={C.cyan} fill="url(#gC)" strokeWidth={2} dot={false} />
-              <Area yAxisId="r" type="monotone" dataKey="requests" name="Requests" stroke={C.violet} fill="url(#gV)" strokeWidth={1.5} dot={false} />
+              <Area yAxisId="l" type="monotone" dataKey="latency" name="Latency (ms)" stroke={C.cyan} fill="url(#gC)" strokeWidth={2} dot={{ r: 2 }} />
+              <Area yAxisId="r" type="monotone" dataKey="requests" name="Requests" stroke={C.violet} fill="url(#gV)" strokeWidth={1.5} dot={{ r: 2 }} />
             </AreaChart>
           </ResponsiveContainer>
         </Panel>
 
-        <Panel title="Model Distribution" accent={C.violet} C={C}>
+        <Panel title="Attempts by Provider" accent={C.violet} C={C}>
           <ResponsiveContainer width="100%" height={200}>
-            <BarChart data={modelBreakdown} layout="vertical" margin={{ top: 4, right: 16, left: 20, bottom: 4 }}>
+            <BarChart data={providers} layout="vertical" margin={{ top: 4, right: 16, left: 20, bottom: 4 }}>
               <CartesianGrid stroke={C.gridLine} strokeDasharray="3 3" horizontal={false} />
-              <XAxis type="number" tick={{ fontSize: 9, fill: C.textDim }} />
-              <YAxis dataKey="model" type="category" tick={{ fontSize: 9, fill: C.textDim }} width={110} />
+              <XAxis type="number" allowDecimals={false} tick={{ fontSize: 9, fill: C.textDim }} />
+              <YAxis dataKey="provider" type="category" tick={{ fontSize: 9, fill: C.textDim }} width={110} />
               <Tooltip content={<TT />} />
-              <Bar dataKey="count" name="Requests" radius={[0, 4, 4, 0]}>
-                {modelBreakdown.map((entry, i) => <Cell key={i} fill={modelColor(entry.model)} />)}
+              <Bar dataKey="attempts" name="Attempts" radius={[0, 4, 4, 0]}>
+                {providers.map(p => <Cell key={p.provider} fill={providerColor(p.provider)} />)}
               </Bar>
             </BarChart>
           </ResponsiveContainer>
@@ -361,55 +415,53 @@ export default function App() {
               <XAxis dataKey="time" tick={{ fontSize: 8, fill: C.textDim }} interval="preserveStartEnd" />
               <YAxis tick={{ fontSize: 8, fill: C.textDim }} />
               <Tooltip content={<TT />} />
-              <Area type="monotone" dataKey="tokens" name="Tokens" stroke={C.amber} fill="url(#gA)" strokeWidth={2} dot={false} />
+              <Area type="monotone" dataKey="tokens" name="Tokens" stroke={C.amber} fill="url(#gA)" strokeWidth={2} dot={{ r: 2 }} />
             </AreaChart>
           </ResponsiveContainer>
         </Panel>
 
-        <Panel title="Error Rate Over Time" accent={C.red} C={C}>
+        <Panel title="Failed Requests Over Time" accent={C.red} C={C}>
           <ResponsiveContainer width="100%" height={160}>
             <LineChart data={timeSeries} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
               <CartesianGrid stroke={C.gridLine} strokeDasharray="3 3" />
               <XAxis dataKey="time" tick={{ fontSize: 8, fill: C.textDim }} interval="preserveStartEnd" />
-              <YAxis tick={{ fontSize: 8, fill: C.textDim }} />
+              <YAxis allowDecimals={false} tick={{ fontSize: 8, fill: C.textDim }} />
               <Tooltip content={<TT />} />
-              <Line type="monotone" dataKey="errors" name="Errors" stroke={C.red} strokeWidth={2} dot={false} />
+              <Line type="monotone" dataKey="failed" name="Failed" stroke={C.red} strokeWidth={2} dot={{ r: 2 }} />
             </LineChart>
           </ResponsiveContainer>
         </Panel>
 
-        <Panel title="Avg Latency by Model (ms)" accent={C.violet2} C={C}>
+        <Panel title="Avg Latency by Provider" accent={C.violet2} C={C}>
           <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "8px 0" }}>
-            {modelBreakdown.length === 0 && (
+            {providers.length === 0 && (
               <div style={{ color: C.textDim, fontSize: 12, textAlign: "center", paddingTop: 20 }}>No data yet. Send a prompt!</div>
             )}
-            {modelBreakdown.map((m, i) => (
-              <div key={i}>
+            {providers.map(p => (
+              <div key={p.provider}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginBottom: 4 }}>
-                  <span style={{ color: modelColor(m.model) }}>{m.model.replace("gemini-", "")}</span>
-                  <span style={{ color: C.text }}>{m.avgLatency}ms</span>
+                  <span style={{ color: providerColor(p.provider) }}>{p.provider}</span>
+                  <span style={{ color: C.text }}>{formatMs(p.avgLatencyMs)} ms</span>
                 </div>
                 <div style={{ height: 4, borderRadius: 2, background: C.panelBorder }}>
-                  <div style={{ height: 4, borderRadius: 2, width: `${Math.min(100, (m.avgLatency / 3000) * 100)}%`, background: modelColor(m.model), transition: "width 0.6s ease" }} />
+                  <div style={{ height: 4, borderRadius: 2, width: `${((p.avgLatencyMs ?? 0) / slowest) * 100}%`, background: providerColor(p.provider), transition: "width 0.6s ease" }} />
+                </div>
+                <div style={{ fontSize: 10, color: p.errors > 0 ? C.red : C.textDim, marginTop: 4 }}>
+                  {p.errors} of {p.attempts} attempts failed · {p.skipped} skipped
                 </div>
               </div>
             ))}
-            {modelBreakdown.length > 0 && (
-              <div style={{ borderTop: `1px solid ${C.panelBorder}`, marginTop: 8, paddingTop: 8 }}>
-                {modelBreakdown.map((m, i) => (
-                  <div key={i} style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: C.textDim, marginBottom: 4 }}>
-                    <span style={{ color: modelColor(m.model) }}>{m.model.replace("gemini-", "")}</span>
-                    <span>cost: ${m.cost}</span>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         </Panel>
       </div>
 
       {/* Request Log */}
       <Panel title="Live Request Log · Click any row for details" accent={C.green} C={C}>
+        {contentHidden && (
+          <div style={{ fontSize: 11, color: C.amber, marginBottom: 10 }}>
+            Prompts and responses are hidden. {apiKey ? "This API key was not accepted." : "Enter the API key above to see them."}
+          </div>
+        )}
         <div style={{ maxHeight: 300, overflowY: "auto" }}>
           {requests.length === 0 ? (
             <div style={{ color: C.textDim, fontSize: 12, textAlign: "center", padding: "32px 0" }}>No requests yet. Send a prompt to get started!</div>
@@ -417,35 +469,45 @@ export default function App() {
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
               <thead>
                 <tr style={{ color: C.textDim, borderBottom: `1px solid ${C.panelBorder}` }}>
-                  {["TIME", "MODEL", "STATUS", "LATENCY", "TOKENS", "PROMPT"].map(h => (
+                  {["TIME", "PROVIDER", "STATUS", "LATENCY", "TOKENS", "COST", "PROMPT"].map(h => (
                     <th key={h} style={{ padding: "8px 12px", textAlign: "left", fontWeight: 400, letterSpacing: "0.1em", position: "sticky", top: 0, background: C.panel }}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {requests.map((r, i) => (
-                  <tr
-                    key={r._id || i}
-                    className="req-row"
-                    onClick={() => setSelected(selected?._id === r._id ? null : r)}
-                    style={{ borderBottom: `1px solid ${C.panelBorder}44`, background: selected?._id === r._id ? C.rowHover : "transparent" }}
-                  >
-                    <td style={{ padding: "9px 12px", color: C.textDim }}>{new Date(r.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</td>
-                    <td style={{ padding: "9px 12px" }}>
-                      <span style={{ padding: "2px 8px", borderRadius: 4, fontSize: 10, background: `${modelColor(r.model)}22`, color: modelColor(r.model), border: `1px solid ${modelColor(r.model)}44` }}>
-                        {(r.model || "unknown").replace("gemini-", "")}
-                      </span>
-                    </td>
-                    <td style={{ padding: "9px 12px" }}>
-                      <span style={{ padding: "2px 8px", borderRadius: 4, fontSize: 10, background: r.status === "error" ? `${C.red}20` : `${C.green}20`, color: r.status === "error" ? C.red : C.green, border: `1px solid ${r.status === "error" ? C.red : C.green}44` }}>
-                        {r.status || "success"}
-                      </span>
-                    </td>
-                    <td style={{ padding: "9px 12px", color: (r.latency || 0) > 2000 ? C.amber : C.text }}>{(r.latency || 0).toLocaleString()}ms</td>
-                    <td style={{ padding: "9px 12px", color: C.text }}>{(r.tokens || 0).toLocaleString()}</td>
-                    <td style={{ padding: "9px 12px", color: C.textDim, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.prompt}</td>
-                  </tr>
-                ))}
+                {requests.map(r => {
+                  const failed = r.status === "failed";
+                  const statusColor = failed ? C.red : C.green;
+                  const color = failed ? C.red : providerColor(r.finalProvider);
+                  return (
+                    <tr
+                      key={r.id}
+                      className="req-row"
+                      onClick={() => setSelectedId(selectedId === r.id ? null : r.id)}
+                      style={{
+                        borderBottom: `1px solid ${C.panelBorder}44`,
+                        background: selectedId === r.id ? C.rowHover : failed ? `${C.red}14` : "transparent",
+                        boxShadow: failed ? `inset 3px 0 0 ${C.red}` : "none",
+                      }}
+                    >
+                      <td style={{ padding: "9px 12px", color: C.textDim }}>{new Date(r.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</td>
+                      <td style={{ padding: "9px 12px" }}>
+                        <span style={{ padding: "2px 8px", borderRadius: 4, fontSize: 10, background: `${color}22`, color, border: `1px solid ${color}44` }}>
+                          {r.finalProvider ?? "none answered"}
+                        </span>
+                      </td>
+                      <td style={{ padding: "9px 12px" }}>
+                        <span style={{ padding: "2px 8px", borderRadius: 4, fontSize: 10, background: `${statusColor}20`, color: statusColor, border: `1px solid ${statusColor}44` }}>
+                          {r.status}
+                        </span>
+                      </td>
+                      <td style={{ padding: "9px 12px", color: r.latencyMs > 2000 ? C.amber : C.text }}>{formatMs(r.latencyMs)} ms</td>
+                      <td style={{ padding: "9px 12px", color: C.text }}>{formatTokens(r.totalTokens)}</td>
+                      <td style={{ padding: "9px 12px", color: C.text }}>{formatCost(r.costUsd)}</td>
+                      <td style={{ padding: "9px 12px", color: C.textDim, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.prompt ?? "hidden"}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -455,18 +517,31 @@ export default function App() {
           <div style={{ marginTop: 16, padding: 16, background: C.inputBg, border: `1px solid ${C.cyan}30`, borderRadius: 8, animation: "slideIn 0.2s ease both" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
               <span style={{ fontSize: 12, color: C.cyan, letterSpacing: "0.1em" }}>REQUEST DETAILS</span>
-              <button onClick={() => setSelected(null)} style={{ background: "none", border: "none", color: C.textDim, cursor: "pointer", fontSize: 16 }}>✕</button>
+              <button aria-label="Close details" onClick={() => setSelectedId(null)} style={{ background: "none", border: "none", color: C.textDim, cursor: "pointer", fontSize: 16 }}>✕</button>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 14 }}>
-              {[["Model", selected.model], ["Status", selected.status || "success"], ["Latency", `${selected.latency || 0}ms`], ["Tokens", selected.tokens || 0], ["Timestamp", new Date(selected.timestamp).toLocaleString()], ["Cost", `$${(selected.cost || 0).toFixed(6)}`]].map(([k, v]) => (
+              {[
+                ["Provider", selected.finalProvider ?? "none answered"], ["Model", selected.finalModel ?? "–"],
+                ["Status", selected.status], ["Time", new Date(selected.createdAt).toLocaleString()],
+                ["Latency", `${formatMs(selected.latencyMs)} ms`], ["Queue wait", `${formatMs(selected.queueWaitMs)} ms`],
+                ["Tokens", formatTokens(selected.totalTokens)], ["Est. cost", formatCost(selected.costUsd)],
+              ].map(([k, v]) => (
                 <div key={k}>
                   <div style={{ fontSize: 10, color: C.textDim, marginBottom: 3, letterSpacing: "0.1em" }}>{k.toUpperCase()}</div>
                   <div style={{ fontSize: 12, color: C.text }}>{v}</div>
                 </div>
               ))}
             </div>
+            <div style={{ fontSize: 10, color: C.textDim, marginBottom: 4, letterSpacing: "0.1em" }}>ATTEMPTS</div>
+            <ol style={{ fontSize: 12, margin: "0 0 12px", paddingLeft: 20 }}>
+              {selected.attempts.map((a, i) => (
+                <li key={i} style={{ color: a.status === "success" ? C.green : a.status === "skipped" ? C.amber : C.red, marginBottom: 2 }}>
+                  {a.provider} · {a.status}{a.errorType && ` · ${a.errorType}`}{a.httpStatus && ` · HTTP ${a.httpStatus}`} · {formatMs(a.latencyMs)} ms
+                </li>
+              ))}
+            </ol>
             <div style={{ fontSize: 10, color: C.textDim, marginBottom: 4, letterSpacing: "0.1em" }}>PROMPT</div>
-            <div style={{ fontSize: 12, color: C.cyan, padding: "10px 14px", background: C.bg, borderRadius: 6, marginBottom: 12, whiteSpace: "pre-wrap" }}>{selected.prompt}</div>
+            <div style={{ fontSize: 12, color: C.cyan, padding: "10px 14px", background: C.bg, borderRadius: 6, marginBottom: 12, whiteSpace: "pre-wrap" }}>{selected.prompt ?? "hidden"}</div>
             {selected.response && (
               <>
                 <div style={{ fontSize: 10, color: C.textDim, marginBottom: 4, letterSpacing: "0.1em" }}>RESPONSE</div>
@@ -479,7 +554,7 @@ export default function App() {
 
       <div style={{ marginTop: 16, display: "flex", justifyContent: "space-between", fontSize: 10, color: C.textDim }}>
         <span>LLM Observatory · React + Recharts + Node.js + MongoDB</span>
-        <span>{total} total requests · ${totalCost} total cost · {dark ? "🌙 Dark" : "☀️ Light"} Mode</span>
+        <span>{total} requests · {totalCost} estimated cost · last {statsWindow} · {dark ? "🌙 Dark" : "☀️ Light"} Mode</span>
       </div>
     </div>
   );

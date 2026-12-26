@@ -1,0 +1,232 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { GeminiProvider } from '../../src/providers/gemini.ts';
+import type { FetchLike } from '../../src/providers/httpJson.ts';
+import { OpenAiCompatibleProvider, toTokenUsage } from '../../src/providers/openaiCompatible.ts';
+
+interface RecordedCall {
+  url: string;
+  headers: Headers;
+  body: unknown;
+}
+
+function loadFixture(name: string) {
+  return JSON.parse(readFileSync(new URL(`../fixtures/${name}`, import.meta.url), 'utf8'));
+}
+
+/** Records each call and answers with a real Response, so status and body handling are exercised. */
+function fakeFetch(body: unknown, status = 200) {
+  const calls: RecordedCall[] = [];
+  const fetchImpl: FetchLike = async (input, init) => {
+    calls.push({
+      url: String(input),
+      headers: new Headers(init?.headers),
+      body: JSON.parse(String(init?.body)),
+    });
+    return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+  };
+  return { calls, fetchImpl };
+}
+
+const options = () => ({ signal: new AbortController().signal, maxOutputTokens: 256 });
+
+describe('toTokenUsage', () => {
+  it('reads token counts from a captured Groq response', () => {
+    const fixture = loadFixture('groq-success.json');
+    const result = { usage: toTokenUsage(fixture.usage) };
+    expect(result.usage).toEqual({ inputTokens: 78, outputTokens: 32 });
+  });
+
+  it('returns null, not zero, when the provider omits usage', () => {
+    expect(toTokenUsage(undefined)).toBeNull();
+  });
+});
+
+describe('OpenAiCompatibleProvider', () => {
+  const chatBody = (content: string | null, extra: object = {}) => ({
+    choices: [{ message: { content }, finish_reason: 'stop' }],
+    ...extra,
+  });
+  const create = (fetchImpl: FetchLike) =>
+    new OpenAiCompatibleProvider({
+      name: 'groq',
+      baseUrl: 'https://llm.test/v1',
+      apiKey: 'test-key',
+      model: 'test-model',
+      extraHeaders: { 'x-title': 'observability' },
+      extraBody: { reasoning_effort: 'low' },
+      fetchImpl,
+    });
+
+  it('sends the chat completions request and returns text and usage', async () => {
+    const { calls, fetchImpl } = fakeFetch(
+      chatBody('hello', { usage: { prompt_tokens: 5, completion_tokens: 2 } }),
+    );
+
+    const result = await create(fetchImpl).generate('hi', options());
+
+    expect(result).toEqual({
+      text: 'hello',
+      model: 'test-model',
+      usage: { inputTokens: 5, outputTokens: 2 },
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('https://llm.test/v1/chat/completions');
+    expect(calls[0]?.headers.get('authorization')).toBe('Bearer test-key');
+    expect(calls[0]?.headers.get('content-type')).toBe('application/json');
+    expect(calls[0]?.headers.get('x-title')).toBe('observability');
+    expect(calls[0]?.body).toEqual({
+      model: 'test-model',
+      messages: [{ role: 'user', content: 'hi' }],
+      max_completion_tokens: 256,
+      temperature: 0,
+      reasoning_effort: 'low',
+    });
+  });
+
+  it('parses a captured Groq response', async () => {
+    const { fetchImpl } = fakeFetch(loadFixture('groq-success.json'));
+    await expect(create(fetchImpl).generate('hi', options())).resolves.toMatchObject({
+      text: 'pong',
+      usage: { inputTokens: 78, outputTokens: 32 },
+    });
+  });
+
+  it('reports usage as null when the provider omits it', async () => {
+    const { fetchImpl } = fakeFetch(chatBody('hello'));
+    await expect(create(fetchImpl).generate('hi', options())).resolves.toMatchObject({ usage: null });
+  });
+
+  it('classifies HTTP 429 as rate_limited and keeps the status', async () => {
+    const { fetchImpl } = fakeFetch({ error: { message: 'slow down' } }, 429);
+    await expect(create(fetchImpl).generate('hi', options())).rejects.toMatchObject({
+      type: 'rate_limited',
+      httpStatus: 429,
+    });
+  });
+
+  it('rejects an error object inside a 200 body with its message', async () => {
+    const { fetchImpl } = fakeFetch({ error: { message: 'upstream unavailable' } });
+    await expect(create(fetchImpl).generate('hi', options())).rejects.toMatchObject({
+      type: 'invalid_response',
+      message: 'upstream unavailable',
+      httpStatus: 200,
+    });
+  });
+
+  it.each([
+    ['empty', ''],
+    ['whitespace-only', ' \n\t'],
+    ['null', null],
+  ])('rejects %s content and names the finish reason', async (_label, content) => {
+    const { fetchImpl } = fakeFetch(chatBody(content));
+    await expect(create(fetchImpl).generate('hi', options())).rejects.toMatchObject({
+      type: 'invalid_response',
+      message: expect.stringContaining('stop'),
+      httpStatus: 200,
+    });
+  });
+
+  it.each([
+    ['a wrong shape', { choices: 'nope' }],
+    ['a non-JSON body', '<html>'],
+  ])('rejects %s as invalid_response', async (_label, body) => {
+    const { fetchImpl } = fakeFetch(body);
+    await expect(create(fetchImpl).generate('hi', options())).rejects.toMatchObject({
+      type: 'invalid_response',
+    });
+  });
+
+  it('cancels the in-flight fetch and reports a timeout when the signal aborts', async () => {
+    const controller = new AbortController();
+    // Settles only through the signal, so this test hangs if the adapter does not forward it.
+    const fetchImpl: FetchLike = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+      });
+
+    const pending = create(fetchImpl).generate('hi', { signal: controller.signal, maxOutputTokens: 256 });
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ type: 'timeout', httpStatus: null });
+  });
+
+  it('classifies a rejected fetch as network', async () => {
+    const fetchImpl: FetchLike = async () => {
+      throw new TypeError('fetch failed');
+    };
+    await expect(create(fetchImpl).generate('hi', options())).rejects.toMatchObject({
+      type: 'network',
+      httpStatus: null,
+    });
+  });
+});
+
+describe('GeminiProvider', () => {
+  const create = (fetchImpl: FetchLike) =>
+    new GeminiProvider({ apiKey: 'test-key', model: 'test-model', fetchImpl });
+
+  it('sends the key in a header and never in the URL', async () => {
+    const { calls, fetchImpl } = fakeFetch(loadFixture('gemini-success.json'));
+
+    await create(fetchImpl).generate('hi', options());
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent',
+    );
+    expect(calls[0]?.url).not.toContain('test-key');
+    expect(calls[0]?.headers.get('x-goog-api-key')).toBe('test-key');
+    expect(calls[0]?.body).toEqual({
+      contents: [{ role: 'user', parts: [{ text: 'hi' }] }],
+      generationConfig: { maxOutputTokens: 256, temperature: 0 },
+    });
+  });
+
+  it('parses a captured Gemini response', async () => {
+    const { fetchImpl } = fakeFetch(loadFixture('gemini-success.json'));
+    await expect(create(fetchImpl).generate('hi', options())).resolves.toEqual({
+      text: 'pong',
+      model: 'test-model',
+      usage: { inputTokens: 7, outputTokens: 1 },
+    });
+  });
+
+  it('joins text parts, skips thoughts and bills thinking tokens as output', async () => {
+    const { fetchImpl } = fakeFetch({
+      candidates: [
+        { content: { parts: [{ text: 'plan', thought: true }, { text: 'Hello, ' }, { text: 'world' }] } },
+      ],
+      usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 3, thoughtsTokenCount: 20 },
+    });
+    await expect(create(fetchImpl).generate('hi', options())).resolves.toMatchObject({
+      text: 'Hello, world',
+      usage: { inputTokens: 5, outputTokens: 23 },
+    });
+  });
+
+  it('reports usage as null when usageMetadata is absent', async () => {
+    const { fetchImpl } = fakeFetch({ candidates: [{ content: { parts: [{ text: 'hello' }] } }] });
+    await expect(create(fetchImpl).generate('hi', options())).resolves.toMatchObject({ usage: null });
+  });
+
+  it.each([
+    ['block reason', { promptFeedback: { blockReason: 'SAFETY' } }, 'SAFETY'],
+    ['finish reason', { candidates: [{ finishReason: 'MAX_TOKENS' }] }, 'MAX_TOKENS'],
+  ])('names the %s when there is no text', async (_label, body, reason) => {
+    const { fetchImpl } = fakeFetch(body);
+    await expect(create(fetchImpl).generate('hi', options())).rejects.toMatchObject({
+      type: 'invalid_response',
+      message: expect.stringContaining(reason),
+      httpStatus: 200,
+    });
+  });
+
+  it('classifies HTTP 404 as not_found', async () => {
+    const { fetchImpl } = fakeFetch({ error: { message: 'model not found' } }, 404);
+    await expect(create(fetchImpl).generate('hi', options())).rejects.toMatchObject({
+      type: 'not_found',
+      httpStatus: 404,
+    });
+  });
+});

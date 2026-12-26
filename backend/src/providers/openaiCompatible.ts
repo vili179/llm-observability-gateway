@@ -1,0 +1,94 @@
+import { z } from 'zod';
+import { ProviderError } from '../errors.ts';
+import type { GenerateOptions, Provider, ProviderResult, TokenUsage } from '../types.ts';
+import { postJson } from './httpJson.ts';
+import type { FetchLike } from './httpJson.ts';
+
+interface OpenAiUsage {
+  prompt_tokens: number;
+  completion_tokens: number;
+}
+
+/**
+ * Unknown usage is null rather than zero: a zero would silently understate cost.
+ * completion_tokens already includes reasoning tokens, so they are not added again.
+ */
+export function toTokenUsage(usage: OpenAiUsage | null | undefined): TokenUsage | null {
+  if (!usage) return null;
+  return { inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens };
+}
+
+export interface OpenAiCompatibleConfig {
+  name: string;
+  /** Includes the version prefix, e.g. https://api.groq.com/openai/v1 */
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  extraHeaders?: Record<string, string>;
+  /** Merged last, so a provider can override any default request field. */
+  extraBody?: Record<string, unknown>;
+  fetchImpl?: FetchLike;
+}
+
+// Only the fields we read. A stricter schema would break on harmless provider changes.
+const chatResponseSchema = z.object({
+  error: z.object({ message: z.string().nullish() }).nullish(),
+  choices: z
+    .array(
+      z.object({
+        message: z.object({ content: z.string().nullish() }).nullish(),
+        finish_reason: z.string().nullish(),
+      }),
+    )
+    .nullish(),
+  usage: z.object({ prompt_tokens: z.number(), completion_tokens: z.number() }).nullish(),
+});
+
+/** Adapter for any API that speaks the OpenAI chat completions dialect, e.g. Groq and OpenRouter. */
+export class OpenAiCompatibleProvider implements Provider {
+  readonly name: string;
+  readonly model: string;
+  readonly #config: OpenAiCompatibleConfig;
+
+  constructor(config: OpenAiCompatibleConfig) {
+    this.name = config.name;
+    this.model = config.model;
+    this.#config = config;
+  }
+
+  async generate(prompt: string, options: GenerateOptions): Promise<ProviderResult> {
+    const { apiKey, baseUrl, extraBody, extraHeaders, fetchImpl = fetch } = this.#config;
+    const raw = await postJson(
+      fetchImpl,
+      `${baseUrl}/chat/completions`,
+      { authorization: `Bearer ${apiKey}`, ...extraHeaders },
+      {
+        model: this.model,
+        messages: [{ role: 'user', content: prompt }],
+        max_completion_tokens: options.maxOutputTokens,
+        temperature: 0,
+        ...extraBody,
+      },
+      options.signal,
+    );
+
+    const parsed = chatResponseSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ProviderError('invalid_response', 'unexpected response shape', 200);
+    }
+
+    const { choices, error, usage } = parsed.data;
+    // A gateway can answer 200 and still report an upstream failure in the body.
+    if (error) {
+      throw new ProviderError('invalid_response', error.message ?? 'error object in a 200 body', 200);
+    }
+
+    const choice = choices?.[0];
+    const text = choice?.message?.content ?? '';
+    // finish_reason explains the gap: "length" means reasoning used up the whole token budget.
+    const reason = choice?.finish_reason ?? 'unknown';
+    if (text.trim() === '') throw new ProviderError('invalid_response', `empty content (finish_reason: ${reason})`, 200);
+
+    return { text, model: this.model, usage: toTokenUsage(usage) };
+  }
+}

@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "benchmark": "node --env-file=.env scripts/benchmark.ts",
-    "loadtest": "node --env-file=.env scripts/loadtest.ts",
+    "loadtest": "node --env-file-if-exists=.env scripts/loadtest.ts",
+    "loadtest:suite": "node scripts/loadtest-suite.ts",
     "export:benchmark": "node --env-file=.env scripts/export-benchmark.ts",
     "seed:demo": "node --env-file=.env scripts/seed-demo.ts"
   },

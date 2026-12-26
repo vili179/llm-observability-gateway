@@ -1,0 +1,37 @@
+{
+  "kind": "LOAD TEST (mock providers, injected failures)",
+  "label": "C: failover on, breaker off",
+  "finishedAt": "2026-12-26T22:19:37.395Z",
+  "providers": [
+    "mock-a",
+    "mock-b",
+    "mock-c"
+  ],
+  "settings": {
+    "seconds": 60,
+    "concurrency": 20,
+    "PROVIDER_MODE": "mock",
+    "MOCK_JITTER_MS": "20",
+    "BREAKER_COOLDOWN_MS": "30000",
+    "QUEUE_MAX_PER_MINUTE": "100000000",
+    "QUEUE_MAX_CONCURRENT": "64",
+    "QUEUE_MAX_QUEUED": "10000",
+    "MOCK_PROVIDERS": "mock-a:50:0.3,mock-b:50:0,mock-c:50:0",
+    "BREAKER_FAILURE_THRESHOLD": "1000000000",
+    "MOCK_SEED": "100"
+  },
+  "requests": 14784,
+  "requestsPerSecond": 245.9,
+  "successRate": 1,
+  "byHttpStatus": {
+    "200": 14784
+  },
+  "usedFailover": 4466,
+  "breakerSkipped": 0,
+  "notPersisted": 0,
+  "latencyMs": {
+    "p50": 67,
+    "p95": 131.7,
+    "p99": 139.5
+  }
+}

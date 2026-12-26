@@ -1,0 +1,36 @@
+{
+  "kind": "LOAD TEST (mock providers, injected failures)",
+  "label": "B: one flaky provider, no failover",
+  "finishedAt": "2026-12-26T22:26:41.714Z",
+  "providers": [
+    "mock-a"
+  ],
+  "settings": {
+    "seconds": 60,
+    "concurrency": 20,
+    "PROVIDER_MODE": "mock",
+    "MOCK_JITTER_MS": "20",
+    "BREAKER_COOLDOWN_MS": "30000",
+    "QUEUE_MAX_PER_MINUTE": "100000000",
+    "QUEUE_MAX_CONCURRENT": "64",
+    "QUEUE_MAX_QUEUED": "10000",
+    "MOCK_PROVIDERS": "mock-a:50:0.3",
+    "BREAKER_FAILURE_THRESHOLD": "1000000000",
+    "MOCK_SEED": "300"
+  },
+  "requests": 19236,
+  "requestsPerSecond": 320.3,
+  "successRate": 0.6975,
+  "byHttpStatus": {
+    "200": 13418,
+    "502": 5818
+  },
+  "usedFailover": 0,
+  "breakerSkipped": 0,
+  "notPersisted": 0,
+  "latencyMs": {
+    "p50": 62.3,
+    "p95": 71.7,
+    "p99": 77.9
+  }
+}

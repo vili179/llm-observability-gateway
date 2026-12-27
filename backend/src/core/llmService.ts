@@ -21,6 +21,8 @@ export interface LlmServiceDeps {
   /** Applies to each provider separately, so the worst case is this times the provider count. */
   attemptTimeoutMs: number;
   maxOutputTokens: number;
+  /** Sees every finished request, stored or not. Must return at once: the caller is waiting. */
+  onRecord?: ((record: RequestRecord) => void) | undefined;
   /** Wall clock, for timestamps only. */
   now?: () => number;
   logError?: (message: string, err: unknown) => void;
@@ -102,6 +104,7 @@ export class LlmService {
       (queueWaitMs) => this.#run(input, routes, createdAt, queueWaitMs),
       input.priority,
     );
+    this.#notify(record);
     // Outside the queue slot, so a slow store does not hold back provider calls.
     return { record, persisted: await this.#persist(record) };
   }
@@ -126,6 +129,14 @@ export class LlmService {
     // Dropping a misspelled name would let a benchmark quietly measure fewer providers.
     if (unknown.length > 0) throw new UnknownProviderError(unknown);
     return this.#routes.filter((route) => names.includes(route.provider.name));
+  }
+
+  #notify(record: RequestRecord): void {
+    try {
+      this.#deps.onRecord?.(record);
+    } catch (err) {
+      this.#logError(`failed to observe request ${record.requestId}`, err);
+    }
   }
 
   /** Observability must not break the product: a store outage costs a record, not the answer. */

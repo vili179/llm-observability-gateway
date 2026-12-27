@@ -1,0 +1,7 @@
+apiVersion: 1
+
+providers:
+  - name: LLM gateway
+    type: file
+    options:
+      path: /otel-lgtm/gateway-dashboard.json

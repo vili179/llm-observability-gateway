@@ -16,6 +16,7 @@ describe('loadConfig', () => {
       port: 8888,
       mongo: null,
       redisUrl: null,
+      otlpEndpoint: null,
       corsOrigins: [],
       providers: { mode: 'mock', jitterMs: 20, seed: 42 },
       pricesFile: 'config/prices.json',
@@ -87,6 +88,7 @@ describe('loadConfig', () => {
     ['a malformed mock provider', { MOCK_PROVIDERS: 'fast:10' }, 'MOCK_PROVIDERS'],
     ['a failure rate above 1', { MOCK_PROVIDERS: 'fast:10:2' }, 'MOCK_PROVIDERS'],
     ['a Redis address without a scheme', { REDIS_URL: 'redis-host:6379' }, 'REDIS_URL'],
+    ['a collector address without a scheme', { OTEL_EXPORTER_OTLP_ENDPOINT: 'collector:4318' }, 'OTEL_EXPORTER_OTLP_ENDPOINT'],
     ['production without a database', { NODE_ENV: 'production' }, 'MONGODB_URI'],
   ])('rejects %s and names the variable', (_label, env, variable) => {
     expect(() => load(env)).toThrow(ConfigError);

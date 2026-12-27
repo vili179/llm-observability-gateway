@@ -9,6 +9,7 @@ import { connectMongoStore } from './store/connect.ts';
 import type { StoreConnection } from './store/connect.ts';
 import { connectCoordination } from './shared/coordination.ts';
 import { InMemoryRequestStore } from './store/requestStore.ts';
+import { startTelemetry } from './telemetry/otlp.ts';
 
 const SHUTDOWN_GRACE_MS = 5_000;
 
@@ -25,6 +26,7 @@ async function main(): Promise<void> {
   const providers = buildProviders(config.providers);
   const { store, close: closeStore } = await connectStore(config.mongo);
   const coordination = await connectCoordination(config);
+  const telemetry = config.otlpEndpoint === null ? null : startTelemetry(config.otlpEndpoint);
   const queue = new RequestQueue({ ...config.queue, startLimit: coordination.startLimit });
   const service = new LlmService({
     providers,
@@ -34,6 +36,7 @@ async function main(): Promise<void> {
     createBreaker: coordination.createBreaker,
     attemptTimeoutMs: config.attemptTimeoutMs,
     maxOutputTokens: config.maxOutputTokens,
+    onRecord: telemetry?.observe,
   });
   const app = createApp({
     service,
@@ -66,6 +69,7 @@ async function main(): Promise<void> {
     // Last, because requests in progress still have to be saved.
     await closeStore();
     coordination.close();
+    await telemetry?.close();
     console.log('shut down cleanly');
   };
 

@@ -28,6 +28,7 @@ flowchart LR
   breakers -. optional shared state .-> redis[(Redis)]
   queue -. optional shared rate limit .-> redis
   http -- lists and statistics --> mongo
+  service -. optional traces and metrics .-> otel[OpenTelemetry collector]
 ```
 
 The providers can be replaced by mocks with a configured latency and failure rate. Tests and the load test use those mocks.
@@ -67,6 +68,8 @@ sequenceDiagram
 **A failed request returns an error status and is still stored.** The caller gets 502 when every provider failed, or 503 when every breaker is open. The error contains the id of the stored record. The old version [answered 200 and stored nothing](docs/baseline.md), so its error rate could not include these failures. Code: [`app.ts`](backend/src/http/app.ts).
 
 **The answer survives a failed database write.** The response then carries `persisted: false`, and the server logs the error. Returning a 500 would discard an answer that the provider has already generated. The gateway waits at most 2 seconds for the write, because a frozen database would otherwise delay every answer. The cost is a missing record in the statistics. Code: [`llmService.ts`](backend/src/core/llmService.ts).
+
+**Traces and metrics come from the stored record.** When a request is finished, its record becomes one OpenTelemetry trace with a span per provider call, plus latency, token and error metrics. The names follow the [GenAI conventions](https://github.com/open-telemetry/semantic-conventions-genai), which are still marked as in development and can change. Measuring everything a second time would let Grafana and the dashboard disagree. The cost is that a trace appears only after the request, and that it does not continue the trace of the caller. Prompts, answers and provider error messages are never exported. Code: [`recordTelemetry.ts`](backend/src/telemetry/recordTelemetry.ts).
 
 **Unknown tokens and costs are `null`, not 0.** A zero would claim that the request was free. The statistics count the requests without a known cost or a complete token count, so a reader can see that the totals are lower bounds. A failed request counts as unknown. Code: [`pricing.ts`](backend/src/core/pricing.ts).
 
@@ -135,6 +138,12 @@ Stop the stack and delete its data:
 docker compose down -v
 ```
 
+To see traces and metrics in Grafana, start the stack with a local collector and open <http://localhost:3001/d/llm-gateway>:
+
+```bash
+docker compose -f docker-compose.yml -f compose.observability.yaml up --build -d --wait
+```
+
 To run two backends that share their state, add `--scale backend=2` to the `up` command. To run them in a local Kubernetes cluster, see [the Kubernetes notes](docs/deploy/kubernetes.md).
 
 [`docker-compose.yml`](docker-compose.yml) explains how to use real providers. [`backend/.env.example`](backend/.env.example) lists every setting.
@@ -153,6 +162,7 @@ The MongoDB tests run only when `MONGODB_URI` is set, and the Redis tests only w
 
 - A [failure test](deploy/test/failure-test.sh) starts the whole Compose stack in CI and breaks it: the first provider fails every call, and then MongoDB stops. Callers must still get answers.
 - A [shared state test](deploy/test/shared-state-test.sh) runs two backends in CI, then stops and freezes Redis. Callers must still get answers.
+- A [telemetry test](deploy/test/telemetry-test.sh) finds a failover in Tempo and Prometheus, checks that its prompt is not there, and stops the collector. Callers must still get answers.
 - A [Kubernetes test](deploy/test/k8s-test.sh) deletes pods, rolls out broken versions and stops MongoDB in a local cluster while clients send requests. Every request must get an answer.
 - One [contract test suite](backend/test/integration/storeContract.ts) runs against both the in-memory store and MongoDB, and [another](backend/test/integration/breakerContract.ts) against the in-memory breaker and the Redis one.
 - The [API tests](backend/test/integration/api.test.ts) check that prompts, answers and provider error messages stay hidden without a key.
@@ -167,6 +177,7 @@ The MongoDB tests run only when `MONGODB_URI` is set, and the Redis tests only w
 - The timeout applies to each provider. With three providers and the default of 15 seconds, a request can take 45 seconds plus its time in the queue.
 - Statistics and request metadata are public to anyone who can reach the API.
 - All clients share one API key, so usage cannot be separated by client. A second key allows deletion only.
+- Telemetry from a time when the collector cannot be reached can be lost. The records in MongoDB are the complete source.
 - MongoDB in the Compose file has no password. The file is meant for local use.
 - Costs are estimates from [list prices](backend/config/prices.json), not billed amounts.
 

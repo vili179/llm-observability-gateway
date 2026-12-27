@@ -41,6 +41,8 @@ const isOrigin = (value: string) => URL.canParse(value) && new URL(value).origin
 
 const isRedisUrl = (value: string) => URL.canParse(value) && ['redis:', 'rediss:'].includes(new URL(value).protocol);
 
+const isHttpUrl = (value: string) => URL.canParse(value) && ['http:', 'https:'].includes(new URL(value).protocol);
+
 const mockProviderSchema = z
   .string()
   .regex(/^[^:]+:\d+:\d+(\.\d+)?$/, 'must look like name:latencyMs:failureRate')
@@ -57,6 +59,7 @@ const envSchema = z
     MONGODB_URI: z.string().optional(),
     MONGODB_DB: z.string().default('llm_observability'),
     REDIS_URL: z.string().refine(isRedisUrl, 'must be a redis:// or rediss:// URL').optional(),
+    OTEL_EXPORTER_OTLP_ENDPOINT: z.string().refine(isHttpUrl, 'must be an http:// or https:// URL').optional(),
     API_KEY: secret,
     ADMIN_API_KEY: secret,
     CORS_ORIGINS: z
@@ -147,6 +150,8 @@ export interface Config {
   mongo: { uri: string; dbName: string } | null;
   /** Null means that breakers and the rate window belong to this instance alone. */
   redisUrl: string | null;
+  /** Null means that no traces or metrics are exported. */
+  otlpEndpoint: string | null;
   apiKey: string;
   adminApiKey: string;
   corsOrigins: string[];
@@ -173,6 +178,7 @@ export function loadConfig(source: Record<string, string | undefined>): Config {
     port: env.PORT,
     mongo: env.MONGODB_URI ? { uri: env.MONGODB_URI, dbName: env.MONGODB_DB } : null,
     redisUrl: env.REDIS_URL ?? null,
+    otlpEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT ?? null,
     apiKey: env.API_KEY,
     adminApiKey: env.ADMIN_API_KEY,
     corsOrigins: env.CORS_ORIGINS,

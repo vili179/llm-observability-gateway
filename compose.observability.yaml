@@ -1,0 +1,19 @@
+# Adds a local OpenTelemetry collector, Prometheus, Tempo and Grafana to the stack:
+#
+#   docker compose -f docker-compose.yml -f compose.observability.yaml up --build --detach --wait
+#
+# Then open http://localhost:3001. The image puts all four into one container and is meant for
+# development. Nothing in the gateway depends on it: the backend only knows the OTLP address.
+services:
+  telemetry:
+    image: grafana/otel-lgtm:0.44.0
+    # Loopback only, because Grafana lets every visitor in as an administrator here.
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ./deploy/observability/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/gateway.yaml:ro
+      - ./deploy/observability/gateway-dashboard.json:/otel-lgtm/gateway-dashboard.json:ro
+
+  backend:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://telemetry:4318

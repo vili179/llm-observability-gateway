@@ -113,6 +113,10 @@ jobs:
         run: deploy/test/failure-test.sh
       - name: Shared state test with two backends
         run: deploy/test/shared-state-test.sh
+      - name: Start the collector, Prometheus, Tempo and Grafana
+        run: docker compose -f docker-compose.yml -f compose.observability.yaml up --detach --wait --wait-timeout 180
+      - name: Telemetry test
+        run: deploy/test/telemetry-test.sh
       - name: Logs
         if: failure()
         run: docker compose logs --tail 100

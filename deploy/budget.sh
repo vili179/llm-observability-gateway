@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Creates two budgets with email alerts. Run it before the first deployment.
 #
-#   deploy/budget.sh you@example.com
+#   deploy/budget.sh you@example.com                        creates both
+#   deploy/budget.sh you@example.com llm-obs-zero-spend     creates only that one
 #
 # A budget sends an email and stops nothing. AWS updates the figures only a few times a day, so
 # the limits that act at once are the lifetime of the instance and teardown.sh.
@@ -9,7 +10,9 @@ set -euo pipefail
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
-email=${1:?usage: deploy/budget.sh <email address for the alerts>}
+email=${1:?usage: deploy/budget.sh <email address for the alerts> [budget name]}
+only=${2:-}
+case " $BUDGETS " in *" ${only:-llm-obs-zero-spend} "*) ;; *) fail "unknown budget $only; the names are: $BUDGETS" ;; esac
 require_tools aws jq
 account=$(account_id)
 
@@ -17,6 +20,7 @@ account=$(account_id)
 create_budget() {
   local name=$1 limit=$2 alerts
   shift 2
+  [ -z "$only" ] || [ "$only" = "$name" ] || return 0
   if exists aws budgets describe-budget --account-id "$account" --budget-name "$name"; then
     echo "budget $name already exists"
     return
@@ -29,7 +33,9 @@ create_budget() {
         BudgetName: $name,
         BudgetType: "COST",
         TimeUnit: "MONTHLY",
-        BudgetLimit: {Amount: $limit, Unit: "USD"}
+        BudgetLimit: {Amount: $limit, Unit: "USD"},
+        # By default AWS subtracts credits first, so a budget would stay at 0 until they run out.
+        CostTypes: {IncludeCredit: false, IncludeRefund: false}
       },
       NotificationsWithSubscribers: [$alerts[] | {
         Notification: {
@@ -40,7 +46,7 @@ create_budget() {
         },
         Subscribers: [{SubscriptionType: "EMAIL", Address: $email}]
       }]
-    }' | aws budgets create-budget --cli-input-json file:///dev/stdin
+    }' | aws_json budgets create-budget
   echo "created budget $name"
 }
 

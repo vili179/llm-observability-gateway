@@ -60,10 +60,10 @@ done
 echo "== keys"
 for parameter in $PARAMETERS; do
   if ! exists aws ssm get-parameter --name "$parameter"; then
-    # Through stdin, because arguments are visible to every process on this machine.
+    # Not as an argument, because arguments are visible to every process on this machine.
     openssl rand -hex 24 | jq -R --arg name "$parameter" --arg tag "$PROJECT_TAG" \
       '{Name: $name, Type: "SecureString", Value: ., Tags: [{Key: "Project", Value: $tag}]}' |
-      aws ssm put-parameter --cli-input-json file:///dev/stdin >/dev/null
+      aws_json ssm put-parameter >/dev/null
   fi
 done
 
@@ -101,7 +101,7 @@ command_id=$(
       commands: ["echo \(.) | base64 -d > /root/bootstrap.sh && bash /root/bootstrap.sh"],
       executionTimeout: ["900"]
     }
-  }' | aws ssm send-command --cli-input-json file:///dev/stdin --query Command.CommandId --output text
+  }' | aws_json ssm send-command --query Command.CommandId --output text
 )
 invocation() {
   aws ssm get-command-invocation --command-id "$command_id" --instance-id "$instance" --output text --query "$1"

@@ -1,6 +1,12 @@
 # AWS demo runbook
 
-**Status: not run on AWS yet.** The scripts passed the local checks listed at the end. Nothing below has been measured on AWS.
+**Status: nothing is deployed yet.** The scripts passed the local checks listed at the end. Nothing below has been measured on AWS.
+
+Done on AWS so far, on 2026-12-26:
+
+- The account owner signed in with `aws login`. The account is on the Free plan and had no budget.
+- `budget.sh` created the budget `llm-obs-zero-spend`. AWS returned it with one email subscriber, an alert above 0.01 USD of actual usage, and credits left out.
+- The budget `llm-obs-monthly-10-usd` does not exist yet. `deploy.sh` refuses to run without it.
 
 This is a demo that lives for a few hours: one instance, mock providers and synthetic data. It is not a production setup. There is no TLS, no backup and no second instance.
 
@@ -52,17 +58,37 @@ Prices for US East (Ohio), without tax, checked on 2026-12-26.
 
 These steps need a person. The scripts never ask for a password, a card or a code.
 
-1. Create the AWS account and enter the payment card.
-2. Turn on MFA for the root user.
-3. Create a user for daily work with MFA and administrator access. Do not create access keys for the root user.
-4. Install the AWS CLI with `brew install awscli`, then sign in to that user in the terminal. `aws sts get-caller-identity` must print the account number.
+The account uses the [new AWS sign-up](https://docs.aws.amazon.com/accounts/latest/reference/sign-up-for-aws.html), which differs from older guides: it has no root user and no separate administrator user. An AWS Builder ID owns the account and signs in as an administrator.
+
+1. Sign up for AWS. AWS chooses the Region from the contact address. For this account it is `us-east-2`, which the scripts also use by default.
+2. Turn on MFA in AWS Settings. If the account was opened with a Google, Apple, GitHub or Amazon login, secure that login with MFA too.
+3. Install the AWS CLI, version 2.32 or later, with `brew install awscli`.
+4. Sign in from the terminal. A browser page opens, where you choose the project and approve:
+
+   ```bash
+   aws configure set region us-east-2 --profile llm-obs
+   aws login --profile llm-obs
+   export AWS_PROFILE=llm-obs
+   ```
+
+   This creates [temporary credentials](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html) that last up to 12 hours, so no access key is needed. The scripts use the profile named in `AWS_PROFILE`. `aws logout --profile llm-obs` ends the session.
 5. Create the budgets, then confirm in the console that both exist:
 
    ```bash
    deploy/budget.sh you@example.com
    ```
 
-   A budget sends an email and stops nothing, and its figures lag by hours. The shutdown timer and the teardown are what limit the cost.
+   A budget sends an email and stops nothing, and its figures lag by hours. The shutdown timer and the teardown are what limit the cost. The budgets [leave credits out](https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_budgets_CostTypes.html), so they show real usage even while credits pay for it. AWS requires each recipient to [verify the email address](https://docs.aws.amazon.com/cost-management/latest/userguide/create-cost-budget.html) before it sends alerts.
+
+#### Free or paid plan
+
+| | Free plan | Paid plan |
+| --- | --- | --- |
+| What pays for the demo | Credits. Nothing is charged to a card. | Credits first, then the card |
+| When it ends | After 6 months or when the credits are used up, whichever comes first | It does not end |
+| Extra protection | The plan itself | A [spend limit](https://docs.aws.amazon.com/accounts/latest/reference/sign-in-new.html) in AWS Settings |
+
+EC2, ECR, CloudFormation, Systems Manager, CloudWatch Logs, IAM and Budgets are all [included in the Free Tier](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html) of the new sign-up, so the demo should not need an upgrade. Whether AWS applies further limits to this account, for example on instance types, shows only when the stack is created.
 
 ### For each demo
 

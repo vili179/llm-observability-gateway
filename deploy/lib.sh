@@ -33,6 +33,18 @@ account_id() {
   aws sts get-caller-identity --query Account --output text || fail "not signed in to AWS"
 }
 
+# aws_json <command...>: runs an aws command with the JSON request on stdin.
+# The CLI cannot read the request from a pipe itself, so it goes through a file that only this user
+# can read. The request can hold a secret, so the file is removed also after a failure.
+aws_json() {
+  local request status=0
+  request=$(mktemp)
+  cat >"$request"
+  aws "$@" --cli-input-json "file://$request" || status=$?
+  rm -f "$request"
+  return "$status"
+}
+
 # Runs a read-only aws command. Returns 0 if the resource exists and 1 if AWS says it does not.
 # Any other failure stops the script: an expired sign-in must never read as "it is gone".
 exists() {

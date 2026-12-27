@@ -222,6 +222,28 @@ describe('LlmService persistence', () => {
     expect(logError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(record.requestId), failure);
   });
 
+  it('does not keep the caller waiting for a store that hangs', async () => {
+    const store = new InMemoryRequestStore();
+    let failLate: (reason: Error) => void = () => {};
+    vi.spyOn(store, 'save').mockReturnValue(new Promise((_resolve, reject) => (failLate = reject)));
+    const logError = vi.fn();
+    const service = createService([new ScriptedProvider('a', ['ok'])], { store, logError });
+
+    const pending = service.generate({ prompt: 'hi' });
+    await vi.advanceTimersByTimeAsync(2_000);
+    const { record, persisted } = await pending;
+
+    expect(record.response).toBe('answer from a');
+    expect(persisted).toBe(false);
+    expect(logError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(record.requestId), expect.any(Error));
+
+    // The write can still fail after we stopped waiting. Unhandled, that would end the process.
+    failLate(new Error('store gave up'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(logError).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('measures latency correctly when the system clock is set back during a call', async () => {
     const provider: Provider = {
       name: 'a',

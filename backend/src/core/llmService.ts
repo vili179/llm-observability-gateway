@@ -8,6 +8,9 @@ import { costUsd, priceKey } from './pricing.ts';
 import type { PriceTable } from './pricing.ts';
 import type { RequestQueue } from './requestQueue.ts';
 
+/** A write normally takes milliseconds. A frozen database would otherwise hold every answer back. */
+const STORE_TIMEOUT_MS = 2_000;
+
 export interface LlmServiceDeps {
   /** In failover order: the first healthy provider answers. */
   providers: Provider[];
@@ -35,7 +38,7 @@ export interface GenerateInput {
 
 export interface GenerateOutput {
   record: RequestRecord;
-  /** False when the answer is good but the store did not accept the record. */
+  /** False when the store did not confirm the record in time. A slow write can still arrive later. */
   persisted: boolean;
 }
 
@@ -125,12 +128,20 @@ export class LlmService {
 
   /** Observability must not break the product: a store outage costs a record, not the answer. */
   async #persist(record: RequestRecord): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      const giveUp = () => reject(new Error(`the store did not answer within ${STORE_TIMEOUT_MS} ms`));
+      timer = setTimeout(giveUp, STORE_TIMEOUT_MS);
+    });
     try {
-      await this.#deps.store.save(record);
+      // race() also handles a save that rejects after the timeout, so it cannot end the process.
+      await Promise.race([this.#deps.store.save(record), timeout]);
       return true;
     } catch (err) {
       this.#logError(`failed to persist request ${record.requestId}`, err);
       return false;
+    } finally {
+      clearTimeout(timer);
     }
   }
 

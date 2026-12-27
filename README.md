@@ -56,7 +56,7 @@ sequenceDiagram
 
 **A failed request returns an error status and is still stored.** The caller gets 502 when every provider failed, or 503 when every breaker is open. The old version [answered 200 and stored nothing](docs/baseline.md), so its error rate could not include these failures. Code: [`app.ts`](backend/src/http/app.ts).
 
-**The answer survives a failed database write.** The response then carries `persisted: false`, and the server logs the error. Returning a 500 would discard an answer that the provider has already generated. The cost is a missing record in the statistics. Code: [`llmService.ts`](backend/src/core/llmService.ts).
+**The answer survives a failed database write.** The response then carries `persisted: false`, and the server logs the error. Returning a 500 would discard an answer that the provider has already generated. The gateway waits at most 2 seconds for the write, because a frozen database would otherwise delay every answer. The cost is a missing record in the statistics. Code: [`llmService.ts`](backend/src/core/llmService.ts).
 
 **Unknown tokens and costs are `null`, not 0.** A zero would claim that the request was free. The statistics count the requests without a known cost or a complete token count, so a reader can see that the totals are lower bounds. A failed request counts as unknown. Code: [`pricing.ts`](backend/src/core/pricing.ts).
 

@@ -18,6 +18,7 @@ export interface LlmServiceDeps {
   /** Applies to each provider separately, so the worst case is this times the provider count. */
   attemptTimeoutMs: number;
   maxOutputTokens: number;
+  /** Wall clock, for timestamps and the breaker. */
   now?: () => number;
   logError?: (message: string, err: unknown) => void;
 }
@@ -50,6 +51,12 @@ export class UnknownProviderError extends Error {
     super(`unknown providers: ${names.join(', ')}`);
     this.name = 'UnknownProviderError';
   }
+}
+
+/** Durations use a monotonic clock: the wall clock can be set back during a call. */
+function stopwatch(): () => number {
+  const startedAt = performance.now();
+  return () => Math.round(performance.now() - startedAt);
 }
 
 interface Route {
@@ -133,7 +140,7 @@ export class LlmService {
     createdAt: Date,
     queueWaitMs: number,
   ): Promise<RequestRecord> {
-    const startedAt = this.#now();
+    const elapsedMs = stopwatch();
     const attempts: Attempt[] = [];
     let response: string | null = null;
 
@@ -160,7 +167,7 @@ export class LlmService {
       finalProvider: winner?.provider ?? null,
       finalModel: winner?.model ?? null,
       queueWaitMs,
-      latencyMs: this.#now() - startedAt,
+      latencyMs: elapsedMs(),
       attemptCount: attempts.length,
       attempts,
       inputTokens,
@@ -175,11 +182,11 @@ export class LlmService {
 
   /** Never throws. Settles the breaker exactly once for every request the breaker allowed. */
   async #attempt({ provider, breaker }: Route, prompt: string): Promise<AttemptOutcome> {
-    const startedAt = this.#now();
+    const elapsedMs = stopwatch();
     const base = {
       provider: provider.name,
       model: provider.model,
-      startedAt: new Date(startedAt),
+      startedAt: new Date(this.#now()),
       inputTokens: null,
       outputTokens: null,
       costUsd: null,
@@ -215,7 +222,7 @@ export class LlmService {
           errorType: null,
           httpStatus: 200,
           errorMessage: null,
-          latencyMs: this.#now() - startedAt,
+          latencyMs: elapsedMs(),
           inputTokens: usage?.inputTokens ?? null,
           outputTokens: usage?.outputTokens ?? null,
           costUsd: costUsd(usage, this.#deps.prices[priceKey(provider.name, provider.model)]),
@@ -233,7 +240,7 @@ export class LlmService {
           errorType: error.type,
           httpStatus: error.httpStatus,
           errorMessage: error.message,
-          latencyMs: this.#now() - startedAt,
+          latencyMs: elapsedMs(),
         },
         text: null,
       };

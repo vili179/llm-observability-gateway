@@ -222,6 +222,25 @@ describe('LlmService persistence', () => {
     expect(logError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(record.requestId), failure);
   });
 
+  it('measures latency correctly when the system clock is set back during a call', async () => {
+    const provider: Provider = {
+      name: 'a',
+      model: 'a-model',
+      generate: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        vi.setSystemTime(Date.now() - 60_000);
+        return { text: 'done', model: 'a-model', usage: null };
+      },
+    };
+
+    const pending = createService([provider]).generate({ prompt: 'hi' });
+    await vi.advanceTimersByTimeAsync(250);
+    const { record } = await pending;
+
+    expect(record.latencyMs).toBe(250);
+    expect(record.attempts[0]?.latencyMs).toBe(250);
+  });
+
   it('reports queue wait separately from provider latency', async () => {
     const delays: Record<string, number> = { slow: 1_000, quick: 200 };
     const provider: Provider = {

@@ -110,7 +110,7 @@ export class InMemoryRequestStore implements RequestStore {
         inputTokens: sum(records.map((record) => record.inputTokens ?? 0)),
         outputTokens: sum(records.map((record) => record.outputTokens ?? 0)),
         // totalTokens is null as soon as either side is unknown.
-        requestsWithUnknownTokens: records.filter((record) => record.totalTokens === null).length,
+        requestsWithUnknownTokens: countUnknownTokens(records),
         costUsd: sum(records.map((record) => record.costUsd ?? 0)),
         requestsWithUnknownCost: records.filter((record) => record.costUsd === null).length,
       },
@@ -130,6 +130,10 @@ export class InMemoryRequestStore implements RequestStore {
 
 function countFailed(records: readonly RequestRecord[]): number {
   return records.filter((record) => record.status === 'failed').length;
+}
+
+function countUnknownTokens(records: readonly RequestRecord[]): number {
+  return records.filter((record) => record.totalTokens === null).length;
 }
 
 function providerStats(attempts: readonly Attempt[]): ProviderStats[] {
@@ -163,5 +167,6 @@ function timeline(records: readonly RequestRecord[], bucketMs: number): Timeline
       failed: countFailed(bucket),
       avgLatencyMs: average(bucket.map((record) => record.latencyMs)),
       totalTokens: sum(bucket.map((record) => record.totalTokens ?? 0)),
+      requestsWithUnknownTokens: countUnknownTokens(bucket),
     }));
 }

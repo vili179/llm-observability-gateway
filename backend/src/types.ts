@@ -98,7 +98,9 @@ export interface TimelinePoint {
   requests: number;
   failed: number;
   avgLatencyMs: number | null;
+  /** Sum of the known counts only, so a lower bound when requestsWithUnknownTokens > 0. */
   totalTokens: number;
+  requestsWithUnknownTokens: number;
 }
 
 export interface Stats {

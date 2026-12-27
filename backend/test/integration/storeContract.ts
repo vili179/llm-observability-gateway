@@ -153,8 +153,8 @@ export function describeStoreContract(name: string, createEmptyStore: () => Prom
       const { timeline } = await store.stats({ since: SINCE, bucketMinutes: 5 });
 
       expect(timeline).toEqual([
-        { bucketStart: at('00:00:00'), requests: 1, failed: 0, avgLatencyMs: 50, totalTokens: 30 },
-        { bucketStart: at('00:05:00'), requests: 2, failed: 1, avgLatencyMs: 200, totalTokens: 30 },
+        { bucketStart: at('00:00:00'), requests: 1, failed: 0, avgLatencyMs: 50, totalTokens: 30, requestsWithUnknownTokens: 0 },
+        { bucketStart: at('00:05:00'), requests: 2, failed: 1, avgLatencyMs: 200, totalTokens: 30, requestsWithUnknownTokens: 1 },
       ]);
     });
 

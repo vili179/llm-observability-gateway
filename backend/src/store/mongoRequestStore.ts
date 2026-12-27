@@ -168,6 +168,7 @@ export class MongoRequestStore implements RequestStore {
             failed: countIf({ $eq: ['$status', 'failed'] }),
             avgLatencyMs: { $avg: '$latencyMs' },
             totalTokens: { $sum: '$totalTokens' },
+            requestsWithUnknownTokens: countIf({ $eq: ['$totalTokens', null] }),
           },
         },
         { $sort: { _id: 1 } },

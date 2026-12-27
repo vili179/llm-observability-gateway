@@ -150,6 +150,7 @@ export default function App() {
   // Applied on blur or send, so half-typed keys are not sent to the server.
   const [apiKey, setApiKey]         = useState("");
   const latestLoad = useRef(0);
+  const loadNow = useRef(null);
 
   const C = dark ? DARK : LIGHT;
 
@@ -171,6 +172,9 @@ export default function App() {
       if (!isStale()) setLoadError(e.message);
     }
   }, [statsWindow, apiKey]);
+
+  // A slow send outlives the render that started it, and with it the window and key of that render.
+  useEffect(() => { loadNow.current = load; }, [load]);
 
   useEffect(() => {
     let timer = null;
@@ -203,7 +207,7 @@ export default function App() {
     } finally {
       setSending(false);
       // Also after a failure, because failed requests are recorded too.
-      load();
+      loadNow.current();
     }
   };
 
@@ -223,23 +227,27 @@ export default function App() {
     : `${unknownCost > 0 ? "≥ " : ""}${formatCost(totals?.costUsd ?? 0)}`;
   const timeSeries  = (stats?.timeline ?? []).map(b => ({
     time: formatBucket(b.bucketStart, statsWindow),
-    latency: Math.round(b.avgLatencyMs), requests: b.requests, failed: b.failed, tokens: b.totalTokens,
+    latency: Math.round(b.avgLatencyMs), requests: b.requests, failed: b.failed,
+    // A gap in the chart: when no count is known, the sum of 0 is not a measurement.
+    tokens: b.requestsWithUnknownTokens === b.requests ? null : b.totalTokens,
+    unknownTokens: b.requestsWithUnknownTokens,
   }));
   const slowest     = Math.max(1, ...providers.map(p => p.avgLatencyMs ?? 0));
   const selected    = requests.find(r => r.id === selectedId);
   // The server leaves prompts out unless the key is valid, so this also covers a wrong key.
   const contentHidden = requests.length > 0 && !("prompt" in requests[0]);
 
-  const TT = ({ active, payload, label }) => {
+  const TT = ({ active, payload, label, note }) => {
     if (!active || !payload?.length) return null;
     return (
       <div style={{ background: C.panel, border: `1px solid ${C.panelBorder}`, borderRadius: 8, padding: "10px 14px", fontSize: 12, fontFamily: "monospace", boxShadow: "0 4px 20px #0004" }}>
         <div style={{ color: C.textDim, marginBottom: 6 }}>{label}</div>
         {payload.map((p, i) => (
           <div key={i} style={{ color: p.color || C.cyan }}>
-            {p.name}: <strong>{typeof p.value === "number" ? p.value.toLocaleString() : p.value}</strong>
+            {p.name}: <strong>{typeof p.value === "number" ? p.value.toLocaleString() : p.value ?? "unknown"}</strong>
           </div>
         ))}
+        {note && <div style={{ color: C.textDim, marginTop: 6 }}>{note(payload[0].payload)}</div>}
       </div>
     );
   };
@@ -419,10 +427,18 @@ export default function App() {
               <CartesianGrid stroke={C.gridLine} strokeDasharray="3 3" />
               <XAxis dataKey="time" tick={{ fontSize: 8, fill: C.textDim }} interval="preserveStartEnd" />
               <YAxis tick={{ fontSize: 8, fill: C.textDim }} />
-              <Tooltip content={<TT />} />
+              <Tooltip
+                filterNull={false}
+                content={<TT note={b => b.unknownTokens > 0 && `Unknown for ${b.unknownTokens} of ${b.requests} requests`} />}
+              />
               <Area type="monotone" dataKey="tokens" name="Tokens" stroke={C.amber} fill="url(#gA)" strokeWidth={2} dot={{ r: 2 }} />
             </AreaChart>
           </ResponsiveContainer>
+          {unknownTokens > 0 && (
+            <div style={{ fontSize: 11, color: C.textDim, marginTop: 8 }}>
+              Known tokens only. {unknownTokens} of {total} requests are missing here.
+            </div>
+          )}
         </Panel>
 
         <Panel title="Failed Requests Over Time" accent={C.red} C={C}>

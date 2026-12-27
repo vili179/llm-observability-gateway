@@ -12,7 +12,7 @@ const STATS = {
   providers: [
     { provider: 'groq', attempts: 5, errors: 2, skipped: 1, errorRate: 0.4, avgLatencyMs: 300, p95LatencyMs: 400 },
   ],
-  timeline: [{ bucketStart: '2026-01-01T00:00:00.000Z', requests: 8, failed: 2, avgLatencyMs: 420, totalTokens: 300 }],
+  timeline: [{ bucketStart: '2026-01-01T00:00:00.000Z', requests: 8, failed: 2, avgLatencyMs: 420, totalTokens: 300, requestsWithUnknownTokens: 1 }],
 };
 
 const FAILED_REQUEST = {
@@ -97,6 +97,22 @@ test('does not add up tokens when every count is unknown', async () => {
   expect(screen.queryByText('0')).not.toBeInTheDocument();
 });
 
+test('says that the token chart leaves out unknown counts', async () => {
+  mockApi();
+  render(<App />);
+
+  expect(await screen.findByText('Known tokens only. 1 of 8 requests are missing here.')).toBeInTheDocument();
+});
+
+test('adds no hint to the token chart when every count is known', async () => {
+  const totals = { ...STATS.totals, requestsWithUnknownTokens: 0 };
+  mockApi({ stats: () => response({ ...STATS, totals }) });
+  render(<App />);
+
+  expect(await screen.findByText('300')).toBeInTheDocument();
+  expect(screen.queryByText(/known tokens only/i)).not.toBeInTheDocument();
+});
+
 test('hides prompts without a key and never stores the key', async () => {
   mockApi();
   const setItem = jest.spyOn(Storage.prototype, 'setItem');
@@ -128,6 +144,22 @@ test('surfaces a 502 from the API and keeps the prompt for another try', async (
   const [, options] = callsTo('/api/generate')[0];
   expect(options.headers['x-api-key']).toBe('the-key');
   expect(JSON.parse(options.body)).toEqual({ prompt: 'hello' });
+});
+
+test('reloads the window selected now, not the one selected when a slow send started', async () => {
+  let answer;
+  mockApi({ generate: () => new Promise((resolve) => { answer = () => resolve(response({})); }) });
+  render(<App />);
+  await screen.findByText('25.0%');
+
+  userEvent.type(screen.getByLabelText('Prompt'), 'hello');
+  userEvent.click(screen.getByRole('button', { name: /send/i }));
+  userEvent.selectOptions(screen.getByLabelText('Time window'), '24h');
+  await waitFor(() => expect(callsTo('/api/stats?window=24h')).toHaveLength(1));
+  await act(async () => answer());
+
+  await waitFor(() => expect(callsTo('/api/stats')).toHaveLength(3));
+  expect(callsTo('/api/stats').at(-1)[0]).toBe('/api/stats?window=24h');
 });
 
 test('says so when the statistics cannot be loaded', async () => {

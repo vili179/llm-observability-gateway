@@ -146,6 +146,7 @@ The MongoDB tests run only when `MONGODB_URI` is set. They create a temporary da
 
 - Breaker state, the queue and the rate window live in one process. A second instance would not share them, and a restart clears them.
 - Requests rejected by a full queue get a 503 but are not recorded. The error rate in the statistics leaves them out.
+- A client that disconnects does not cancel its request. The provider is still called and the result is stored.
 - The timeout applies to each provider. With three providers and the default of 15 seconds, a request can take 45 seconds plus its time in the queue.
 - Statistics and request metadata are public to anyone who can reach the API.
 - All clients share one API key, so usage cannot be separated by client. A second key allows deletion only.

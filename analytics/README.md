@@ -59,6 +59,16 @@ Build the seeds, views, tables and tests:
 
 In the BigQuery sandbox, which needs no billing account, tables and views expire after 60 days. Load and build again to recreate them.
 
+## Export for Tableau
+
+This writes `exports/fct_attempts.csv` and `exports/provider_summary.csv`. It fails if a file has a different number of rows than its table.
+
+```bash
+scripts/export_tableau.sh
+```
+
+The [build sheet](../docs/results/tableau-dashboard.md) describes the dashboard.
+
 ## Models
 
 | Model | One row per | Use it for |

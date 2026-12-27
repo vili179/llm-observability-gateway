@@ -1,0 +1,110 @@
+# Tableau dashboard build sheet
+
+**Status: not built yet.** The dashboard needs all three benchmark days. The steps follow Tableau's documentation as of 2026-12-26. They have not been tried in Tableau Public, and the points marked "not confirmed" may look different there.
+
+**Title:** Which provider and model pair balanced latency, reliability and cost best in this sample?
+
+| View | Question it answers | Data source |
+| --- | --- | --- |
+| 1. Latency | How long did a successful call take, and how much did that vary? | `fct_attempts.csv` |
+| 2. Error rate | How often did a call fail, and how sure can we be with this sample? | `provider_summary.csv` |
+| 3. Latency against cost | What does a typical answer cost and how long does it take? | `provider_summary.csv` |
+
+Everything on Tableau Public is public, and anyone can [download the data](https://help.tableau.com/current/pro/desktop/en-us/publish_workbooks_tableaupublic.htm). The two files hold measurements only: no prompts, no answers and no error messages.
+
+## 1. Connect to the data
+
+1. Create the files. From `analytics/`, with `GCP_PROJECT` set, run `scripts/export_tableau.sh`.
+2. In Tableau Public, open **My Profile > Create a Viz**. In the **Files** tab, choose **Upload from Computer** and pick `exports/fct_attempts.csv` ([source](https://help.tableau.com/current/pro/desktop/en-us/creator_connect.htm)).
+3. Open a sheet and add the second file, `exports/provider_summary.csv`, through **Data > New Data Source** (not confirmed). Keep the two sources separate: do not join them, because one has a row per call and the other a row per pair.
+4. Check the field types. `Is Success` must be a boolean. `Latency Ms`, `Error Rate` and the cost must be numbers.
+
+Create these calculated fields with **Analysis > Create Calculated Field** ([source](https://help.tableau.com/current/pro/desktop/en-us/calculations_calculatedfields_create.htm)):
+
+| Data source | Name | Formula |
+| --- | --- | --- |
+| both | `Pair` | `[Provider] + " / " + [Model]` |
+| `provider_summary` | `Interval Width` | `[Error Rate High] - [Error Rate Low]` |
+| `provider_summary` | `Failed Calls` | `STR([Provider Errors]) + " of " + STR([Judged Attempts])` |
+
+If Tableau shows a field under its original name, such as `error_rate_high`, use that name in the formula.
+
+## 2. View 1: latency
+
+One dot per successful call. A box plot would also fit, but Tableau offers it [only in the desktop app](https://help.tableau.com/current/pro/desktop/en-us/reference_lines.htm), not on the web. The dots also show the sample size directly.
+
+| Place | Field or setting |
+| --- | --- |
+| Columns | `SUM(Latency Ms)` |
+| Rows | `Pair` |
+| Mark type | Circle, opacity about 40% |
+| Detail | `Run Id` and `Prompt Id`, which give one dot per call |
+| Color | `Pair` |
+| Filters | `Is Success` = True |
+| Filter shown to the reader | `Prompt Category`, for this view only |
+
+1. From the **Analytics** pane, drag **Reference Line** onto the view, drop it on **Cell** and choose **Median**.
+2. Edit the axis: logarithmic scale, title "Latency in ms, log scale". The slowest calls would otherwise squeeze the fast ones together.
+3. Name the sheet "Latency of successful calls".
+
+The category filter cannot apply to the other views, because `provider_summary` is not split by category. Say so next to the filter.
+
+## 3. View 2: error rate with its interval
+
+A dot for the rate and a bar for its 95% interval.
+
+| Place | Field or setting |
+| --- | --- |
+| Columns | `SUM(Error Rate Low)`, then `SUM(Error Rate)` |
+| Rows | `Pair` |
+| Marks of `Error Rate Low` | Gantt Bar, with `SUM(Interval Width)` on **Size**, in light grey |
+| Marks of `Error Rate` | Circle, with `Failed Calls` on **Label** |
+
+1. Right-click `SUM(Error Rate)` on Columns and select **Dual Axis**. Then right-click the second axis and select **Synchronize Axis** ([source](https://help.tableau.com/current/pro/desktop/en-us/multiple_measures.htm)). Without this step, the dots and the bars use different scales and the chart is wrong.
+2. Hide the second axis. Format the first one as a percentage that starts at 0.
+3. Name the sheet "Error rate with 95% interval".
+
+If two bars overlap, do not call one pair more reliable than the other.
+
+## 4. View 3: latency against cost
+
+| Place | Field or setting |
+| --- | --- |
+| Columns | `SUM(List Cost Usd Per 1000 Requests)` |
+| Rows | `SUM(P50 Latency Ms)` |
+| Mark type | Circle, all the same size |
+| Color and Label | `Pair` |
+
+1. Start both axes at 0. Titles: "List cost in USD per 1,000 requests" and "Median latency in ms".
+2. Name the sheet "Median latency against list cost". Lower left is better.
+
+## 5. Check the numbers
+
+Compare the views with `exports/provider_summary.csv` before publishing. With the first day only, the correct values are:
+
+| Pair | Dots in view 1 | Failed | 95% interval | p50 | List cost per 1,000 |
+| --- | --- | --- | --- | --- | --- |
+| groq / openai/gpt-oss-20b | 35 | 0 of 35 | 0% to 9.9% | 385 ms | 0.049 USD |
+| gemini / gemini-3.5-flash-lite | 35 | 0 of 35 | 0% to 9.9% | 664 ms | 0.032 USD |
+| openrouter / nvidia/nemotron-3.5-lightning:free | 34 | 1 of 35 | 0.5% to 14.5% | 4,891 ms | 0.034 USD |
+
+The median line in view 1 can differ slightly from `p50_latency_ms`. BigQuery returns one of the measured values, and other tools average the two middle ones when the count is even.
+
+## 6. Dashboard and caption
+
+1. Click **New Dashboard** and set a fixed size, for example 1,200 by 900.
+2. Put view 1 across the top with its category filter. Put views 2 and 3 side by side below it.
+3. Use the same color for a pair in all three views.
+4. Add a text object with the caption. Fill in every bracket from the final data:
+
+> [n] calls between [first date] and [last date]: [n per pair] per pair, with the same 35 prompts each day. Pairs: [provider / model], [provider / model], [provider / model]. All calls used free tiers and came from one location, one at a time. Latency covers successful calls only. Rate-limited calls ([n]) are not counted as errors. Costs are estimates at list prices from [date], not billed amounts. Answer quality was not measured. Each provider ran a different model, so this compares pairs, not providers.
+
+5. Answer the question of the title in one sentence below it. Name the trade-off, and claim only a difference that the views show.
+
+## 7. Before publishing
+
+- [ ] The data covers all three days, and `Days Sampled` is 3 for each pair.
+- [ ] Every number matches the CSV files.
+- [ ] The caption has no bracket left.
+- [ ] Nothing on the dashboard says "best provider" without "in this sample".
+- [ ] The public profile shows only what you want strangers to see.

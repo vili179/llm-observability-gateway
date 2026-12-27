@@ -4,7 +4,7 @@ import type { LlmServiceDeps } from '../../src/core/llmService.ts';
 import { RequestQueue } from '../../src/core/requestQueue.ts';
 import { InMemoryRequestStore, listAll } from '../../src/store/requestStore.ts';
 import type { Provider } from '../../src/types.ts';
-import { ScriptedProvider, badRequest, serverError } from '../helpers.ts';
+import { ScriptedProvider, badRequest, blockedPrompt, serverError } from '../helpers.ts';
 
 const COOLDOWN_MS = 30_000;
 const ATTEMPT_TIMEOUT_MS = 5_000;
@@ -94,8 +94,11 @@ describe('LlmService failover', () => {
     expect(service.providerStates()[0]).toMatchObject({ name: 'a', breaker: { state: 'closed' } });
   });
 
-  it('does not blame a provider for bad requests', async () => {
-    const a = new ScriptedProvider('a', [badRequest()]);
+  it.each([
+    ['requests it rejected', badRequest],
+    ['prompts it blocked', blockedPrompt],
+  ])('does not blame a provider for %s', async (_label, failure) => {
+    const a = new ScriptedProvider('a', [failure()]);
     const service = createService([a, new ScriptedProvider('b', ['ok'])]);
     for (let i = 0; i < 5; i += 1) {
       await service.generate({ prompt: 'hi' });

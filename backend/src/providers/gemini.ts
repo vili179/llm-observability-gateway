@@ -39,6 +39,17 @@ const generateContentSchema = z.object({
   usageMetadata: usageSchema.nullish(),
 });
 
+/** With one of these, an empty answer comes from the prompt or our token limit, not from an outage. */
+const PROMPT_FINISH_REASONS: ReadonlySet<string> = new Set([
+  'MAX_TOKENS',
+  'SAFETY',
+  'RECITATION',
+  'LANGUAGE',
+  'BLOCKLIST',
+  'PROHIBITED_CONTENT',
+  'SPII',
+]);
+
 /**
  * Gemini reports thinking tokens apart from the visible answer, while the OpenAI dialect
  * folds them into completion_tokens. Adding them here keeps outputTokens comparable.
@@ -90,8 +101,12 @@ export class GeminiProvider implements Provider {
       .join('');
 
     if (text.trim() === '') {
-      const reason = promptFeedback?.blockReason ?? candidate?.finishReason ?? 'unknown';
-      throw new ProviderError('invalid_response', `empty content (reason: ${reason})`, 200);
+      const blockReason = promptFeedback?.blockReason;
+      const reason = blockReason ?? candidate?.finishReason ?? 'unknown';
+      throw new ProviderError('invalid_response', `empty content (reason: ${reason})`, 200, {
+        // Any block reason is about the prompt, including OTHER.
+        causedByPrompt: blockReason != null || PROMPT_FINISH_REASONS.has(reason),
+      });
     }
 
     return { text, model: this.model, usage: toTokenUsage(usageMetadata) };

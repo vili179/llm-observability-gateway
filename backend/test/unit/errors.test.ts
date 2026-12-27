@@ -20,7 +20,7 @@ describe('classifyHttpStatus', () => {
 });
 
 describe('countsAgainstBreaker', () => {
-  it('counts every failure except bad_request', () => {
+  it('counts every error type except bad_request', () => {
     // Record<ErrorType, ...> forces a decision here whenever a new error type is added.
     const expected: Record<ErrorType, boolean> = {
       timeout: true,
@@ -34,9 +34,14 @@ describe('countsAgainstBreaker', () => {
       breaker_open: true,
     };
     const actual = Object.fromEntries(
-      (Object.keys(expected) as ErrorType[]).map((type) => [type, countsAgainstBreaker(type)]),
+      (Object.keys(expected) as ErrorType[]).map((type) => [type, countsAgainstBreaker(new ProviderError(type, 'failed'))]),
     );
     expect(actual).toEqual(expected);
+  });
+
+  it('does not count a failure that the prompt caused', () => {
+    const error = new ProviderError('invalid_response', 'empty content', 200, { causedByPrompt: true });
+    expect(countsAgainstBreaker(error)).toBe(false);
   });
 });
 

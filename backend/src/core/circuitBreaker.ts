@@ -73,7 +73,7 @@ export class CircuitBreaker {
     }
   }
 
-  /** For attempts that say nothing about provider health, e.g. a bad_request. */
+  /** For attempts that say nothing about provider health, e.g. a rejected prompt. */
   release(): void {
     this.#trialInFlight = false;
   }

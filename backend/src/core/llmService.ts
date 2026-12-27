@@ -223,7 +223,7 @@ export class LlmService {
       };
     } catch (err) {
       const error = toProviderError(err, controller.signal);
-      if (countsAgainstBreaker(error.type)) breaker.recordFailure();
+      if (countsAgainstBreaker(error)) breaker.recordFailure();
       else breaker.release();
       return {
         attempt: {

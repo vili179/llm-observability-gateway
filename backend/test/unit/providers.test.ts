@@ -128,6 +128,16 @@ describe('OpenAiCompatibleProvider', () => {
   });
 
   it.each([
+    ['length', true],
+    ['content_filter', true],
+    ['stop', false],
+    [null, false],
+  ])('with finish reason %s and no content, sets causedByPrompt to %s', async (reason, causedByPrompt) => {
+    const { fetchImpl } = fakeFetch({ choices: [{ message: { content: '' }, finish_reason: reason }] });
+    await expect(create(fetchImpl).generate('hi', options())).rejects.toMatchObject({ causedByPrompt });
+  });
+
+  it.each([
     ['a wrong shape', { choices: 'nope' }],
     ['a non-JSON body', '<html>'],
   ])('rejects %s as invalid_response', async (_label, body) => {
@@ -234,6 +244,17 @@ describe('GeminiProvider', () => {
       message: expect.stringContaining(reason),
       httpStatus: 200,
     });
+  });
+
+  it.each([
+    ['a blocked prompt', { promptFeedback: { blockReason: 'OTHER' } }, true],
+    ['a blocked answer', { candidates: [{ finishReason: 'SAFETY' }] }, true],
+    ['an answer cut off before its first word', { candidates: [{ finishReason: 'MAX_TOKENS' }] }, true],
+    ['an empty answer that ended normally', { candidates: [{ finishReason: 'STOP' }] }, false],
+    ['a body without candidates', {}, false],
+  ])('for %s, tells the prompt and the provider apart', async (_label, body, causedByPrompt) => {
+    const { fetchImpl } = fakeFetch(body);
+    await expect(create(fetchImpl).generate('hi', options())).rejects.toMatchObject({ causedByPrompt });
   });
 
   it('classifies HTTP 404 as not_found', async () => {

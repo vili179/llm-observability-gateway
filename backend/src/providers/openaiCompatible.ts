@@ -44,6 +44,9 @@ const chatResponseSchema = z.object({
   usage: z.object({ prompt_tokens: z.number(), completion_tokens: z.number() }).nullish(),
 });
 
+/** With one of these, an empty answer comes from the prompt or our token limit, not from an outage. */
+const PROMPT_FINISH_REASONS: ReadonlySet<string> = new Set(['length', 'content_filter']);
+
 /** Adapter for any API that speaks the OpenAI chat completions dialect, e.g. Groq and OpenRouter. */
 export class OpenAiCompatibleProvider implements Provider {
   readonly name: string;
@@ -87,7 +90,11 @@ export class OpenAiCompatibleProvider implements Provider {
     const text = choice?.message?.content ?? '';
     // finish_reason explains the gap: "length" means reasoning used up the whole token budget.
     const reason = choice?.finish_reason ?? 'unknown';
-    if (text.trim() === '') throw new ProviderError('invalid_response', `empty content (finish_reason: ${reason})`, 200);
+    if (text.trim() === '') {
+      throw new ProviderError('invalid_response', `empty content (finish_reason: ${reason})`, 200, {
+        causedByPrompt: PROMPT_FINISH_REASONS.has(reason),
+      });
+    }
 
     return { text, model: this.model, usage: toTokenUsage(usage) };
   }

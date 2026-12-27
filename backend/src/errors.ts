@@ -4,12 +4,20 @@ export class ProviderError extends Error {
   readonly type: ErrorType;
   /** Null when no HTTP response arrived, e.g. a timeout or a DNS failure. */
   readonly httpStatus: number | null;
+  /** The provider worked, but blocked this prompt or used up the token limit on it. */
+  readonly causedByPrompt: boolean;
 
-  constructor(type: ErrorType, message: string, httpStatus: number | null = null) {
+  constructor(
+    type: ErrorType,
+    message: string,
+    httpStatus: number | null = null,
+    { causedByPrompt = false }: { causedByPrompt?: boolean } = {},
+  ) {
     super(message);
     this.name = 'ProviderError';
     this.type = type;
     this.httpStatus = httpStatus;
+    this.causedByPrompt = causedByPrompt;
   }
 }
 
@@ -36,11 +44,11 @@ export function classifyHttpStatus(status: number): ErrorType {
 }
 
 /**
- * A bad_request is the caller's fault, not the provider's: counting it would let
- * one malformed prompt open the breaker of a healthy provider.
+ * Failures that come from the request say nothing about the provider's health: counting them would
+ * let a few bad prompts open the breaker of a healthy provider.
  */
-export function countsAgainstBreaker(type: ErrorType): boolean {
-  return type !== 'bad_request';
+export function countsAgainstBreaker(error: ProviderError): boolean {
+  return error.type !== 'bad_request' && !error.causedByPrompt;
 }
 
 /** Normalizes anything thrown during a provider call, so callers handle one error shape. */

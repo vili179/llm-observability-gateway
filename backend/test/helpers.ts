@@ -43,6 +43,9 @@ export class ScriptedProvider implements Provider {
 export const serverError = () => new ProviderError('server_error', 'HTTP 503: unavailable', 503);
 export const badRequest = () => new ProviderError('bad_request', 'HTTP 400: rejected', 400);
 
+export const blockedPrompt = () =>
+  new ProviderError('invalid_response', 'empty content (reason: SAFETY)', 200, { causedByPrompt: true });
+
 export function attempt(overrides: Partial<Attempt> = {}): Attempt {
   return {
     provider: 'a',

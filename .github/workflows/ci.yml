@@ -116,3 +116,18 @@ jobs:
       - name: Logs
         if: failure()
         run: docker compose logs --tail 100
+
+  kubernetes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # kind, kubectl and jq are part of the runner image.
+      - name: Start a local cluster with two backends
+        run: deploy/k8s/up.sh
+      - name: Break it while clients send requests
+        run: deploy/test/k8s-test.sh
+      - name: Logs
+        if: failure()
+        run: |
+          kubectl --namespace llm-obs get pods,events
+          kubectl --namespace llm-obs logs --selector app=backend --tail 100

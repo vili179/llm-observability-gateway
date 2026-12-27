@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate:
+      # An old pod goes only after a new one is ready, so a broken version never takes traffic.
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels: { app: backend }
+  template:
+    metadata:
+      labels: { app: backend }
+    spec:
+      automountServiceAccountToken: false
+      # preStop plus the server's own shutdown deadline: 2 attempts of 15 s plus 5 s.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: backend
+          # up.sh replaces the tag with the id of the image it has built.
+          image: llm-obs-backend:dev
+          ports:
+            - name: http
+              containerPort: 8888
+          # Not in a ConfigMap: as part of the pod template, a changed value starts a rollout, and
+          # "kubectl rollout undo" brings the old value back.
+          env:
+            - { name: MONGODB_URI, value: "mongodb://mongo:27017" }
+            - { name: REDIS_URL, value: "redis://redis:6379" }
+            - { name: PROVIDER_MODE, value: mock }
+            # The first provider always fails, so failover and the shared breaker are easy to see.
+            - { name: MOCK_PROVIDERS, value: "mock-a:50:1,mock-b:50:0" }
+            # The mocks have no quota. The default of 50 would slow the tests down.
+            - { name: QUEUE_MAX_PER_MINUTE, value: "6000" }
+          envFrom:
+            - secretRef: { name: backend-keys }
+          # MongoDB can still be starting. Until this succeeds, the other probes do not run.
+          startupProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 1
+            failureThreshold: 30
+          # Deliberately not /api/ready, which checks MongoDB. All pods share that database, so its
+          # outage would remove all of them from the Service, although they can still answer.
+          readinessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              # The Service still sends new connections for a moment after the pod starts to stop.
+              sleep: { seconds: 5 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            # No CPU limit: it would throttle the pod even while the node is idle.
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  type: NodePort
+  selector: { app: backend }
+  ports:
+    - port: 8888
+      targetPort: http
+      nodePort: 30080

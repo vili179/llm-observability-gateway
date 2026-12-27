@@ -135,7 +135,7 @@ Stop the stack and delete its data:
 docker compose down -v
 ```
 
-To run two backends that share their state, add `--scale backend=2` to the `up` command.
+To run two backends that share their state, add `--scale backend=2` to the `up` command. To run them in a local Kubernetes cluster, see [the Kubernetes notes](docs/deploy/kubernetes.md).
 
 [`docker-compose.yml`](docker-compose.yml) explains how to use real providers. [`backend/.env.example`](backend/.env.example) lists every setting.
 
@@ -153,6 +153,7 @@ The MongoDB tests run only when `MONGODB_URI` is set, and the Redis tests only w
 
 - A [failure test](deploy/test/failure-test.sh) starts the whole Compose stack in CI and breaks it: the first provider fails every call, and then MongoDB stops. Callers must still get answers.
 - A [shared state test](deploy/test/shared-state-test.sh) runs two backends in CI, then stops and freezes Redis. Callers must still get answers.
+- A [Kubernetes test](deploy/test/k8s-test.sh) deletes pods, rolls out broken versions and stops MongoDB in a local cluster while clients send requests. Every request must get an answer.
 - One [contract test suite](backend/test/integration/storeContract.ts) runs against both the in-memory store and MongoDB, and [another](backend/test/integration/breakerContract.ts) against the in-memory breaker and the Redis one.
 - The [API tests](backend/test/integration/api.test.ts) check that prompts, answers and provider error messages stay hidden without a key.
 

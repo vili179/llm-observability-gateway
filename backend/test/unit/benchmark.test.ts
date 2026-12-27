@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { decide, parsePrompts, runBenchmark } from '../../scripts/lib/benchmarkRun.ts';
 import type { BenchmarkDeps, Prompt } from '../../scripts/lib/benchmarkRun.ts';
 import { renderSummary, summarize } from '../../scripts/lib/benchmarkSummary.ts';
+import { InMemoryCircuitBreaker } from '../../src/core/circuitBreaker.ts';
 import { LlmService } from '../../src/core/llmService.ts';
 import { RequestQueue } from '../../src/core/requestQueue.ts';
 import { ProviderError } from '../../src/errors.ts';
@@ -25,7 +26,7 @@ function setUp(providers: Provider[], overrides: Partial<BenchmarkDeps> = {}) {
     queue: new RequestQueue({ maxConcurrent: 1, maxPerWindow: 1_000, windowMs: 1, maxQueued: 1 }),
     store,
     prices: {},
-    breaker: { failureThreshold: Number.POSITIVE_INFINITY, cooldownMs: 0 },
+    createBreaker: () => new InMemoryCircuitBreaker({ failureThreshold: Number.POSITIVE_INFINITY, cooldownMs: 0 }),
     attemptTimeoutMs: 1_000,
     maxOutputTokens: 64,
     logError: () => {},

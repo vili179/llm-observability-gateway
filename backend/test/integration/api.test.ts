@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { InMemoryCircuitBreaker } from '../../src/core/circuitBreaker.ts';
 import { LlmService } from '../../src/core/llmService.ts';
 import { RequestQueue } from '../../src/core/requestQueue.ts';
 import { createApp } from '../../src/http/app.ts';
@@ -33,7 +34,8 @@ function setup(options: SetupOptions = {}) {
     queue,
     store,
     prices: { 'a:a-model': { inputPerMTok: 1, outputPerMTok: 2 } },
-    breaker: { failureThreshold: options.failureThreshold ?? 3, cooldownMs: 30_000 },
+    createBreaker: () =>
+      new InMemoryCircuitBreaker({ failureThreshold: options.failureThreshold ?? 3, cooldownMs: 30_000 }),
     attemptTimeoutMs: options.attemptTimeoutMs ?? 5_000,
     maxOutputTokens: 256,
   });

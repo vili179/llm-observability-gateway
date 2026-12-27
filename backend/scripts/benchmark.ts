@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { ConfigError, loadConfig, loadPrices } from '../src/config.ts';
+import { InMemoryCircuitBreaker } from '../src/core/circuitBreaker.ts';
 import { LlmService } from '../src/core/llmService.ts';
 import { RequestQueue } from '../src/core/requestQueue.ts';
 import { buildProviders } from '../src/providers/build.ts';
@@ -83,7 +84,7 @@ async function main(): Promise<void> {
       store,
       prices: await loadPrices(config.pricesFile),
       // An open breaker would skip calls, and a skipped call measures nothing.
-      breaker: { failureThreshold: Number.POSITIVE_INFINITY, cooldownMs: 0 },
+      createBreaker: () => new InMemoryCircuitBreaker({ failureThreshold: Number.POSITIVE_INFINITY, cooldownMs: 0 }),
       attemptTimeoutMs: config.attemptTimeoutMs,
       maxOutputTokens: config.maxOutputTokens,
     });

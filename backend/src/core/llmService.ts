@@ -2,8 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { countsAgainstBreaker, toProviderError } from '../errors.ts';
 import type { RequestStore } from '../store/requestStore.ts';
 import type { Attempt, Provider, RequestRecord, Source } from '../types.ts';
-import { CircuitBreaker } from './circuitBreaker.ts';
-import type { BreakerSnapshot } from './circuitBreaker.ts';
+import type { BreakerSnapshot, CircuitBreaker } from './circuitBreaker.ts';
 import { costUsd, priceKey } from './pricing.ts';
 import type { PriceTable } from './pricing.ts';
 import type { QueueStats, RequestQueue } from './requestQueue.ts';
@@ -17,7 +16,8 @@ export interface LlmServiceDeps {
   queue: RequestQueue;
   store: RequestStore;
   prices: PriceTable;
-  breaker: { failureThreshold: number; cooldownMs: number };
+  /** Called once per provider. The breaker must not reject: it decides itself what to do without its storage. */
+  createBreaker: (provider: Provider) => CircuitBreaker;
   /** Applies to each provider separately, so the worst case is this times the provider count. */
   attemptTimeoutMs: number;
   maxOutputTokens: number;
@@ -86,7 +86,7 @@ export class LlmService {
     this.#now = deps.now ?? (() => Date.now());
     this.#routes = deps.providers.map((provider) => ({
       provider,
-      breaker: new CircuitBreaker(deps.breaker),
+      breaker: deps.createBreaker(provider),
     }));
   }
 
@@ -106,12 +106,14 @@ export class LlmService {
     return { record, persisted: await this.#persist(record) };
   }
 
-  providerStates(): ProviderState[] {
-    return this.#routes.map(({ provider, breaker }) => ({
-      name: provider.name,
-      model: provider.model,
-      breaker: breaker.snapshot(),
-    }));
+  providerStates(): Promise<ProviderState[]> {
+    return Promise.all(
+      this.#routes.map(async ({ provider, breaker }) => ({
+        name: provider.name,
+        model: provider.model,
+        breaker: await breaker.snapshot(),
+      })),
+    );
   }
 
   queueStats(): QueueStats {
@@ -193,6 +195,8 @@ export class LlmService {
 
   /** Never throws. Settles the breaker exactly once for every request the breaker allowed. */
   async #attempt({ provider, breaker }: Route, prompt: string): Promise<AttemptOutcome> {
+    const permit = await breaker.acquire();
+    // From here on, so the latency is the provider's alone and not that of a shared breaker.
     const elapsedMs = stopwatch();
     const base = {
       provider: provider.name,
@@ -204,7 +208,6 @@ export class LlmService {
       finishReason: null,
     };
 
-    const permit = breaker.acquire();
     if (permit === null) {
       return {
         attempt: {
@@ -226,7 +229,8 @@ export class LlmService {
         signal: controller.signal,
         maxOutputTokens: this.#deps.maxOutputTokens,
       });
-      breaker.recordSuccess(permit);
+      const latencyMs = elapsedMs();
+      await breaker.recordSuccess(permit);
       return {
         attempt: {
           ...base,
@@ -234,7 +238,7 @@ export class LlmService {
           errorType: null,
           httpStatus: 200,
           errorMessage: null,
-          latencyMs: elapsedMs(),
+          latencyMs,
           inputTokens: usage?.inputTokens ?? null,
           outputTokens: usage?.outputTokens ?? null,
           costUsd: costUsd(usage, this.#deps.prices[priceKey(provider.name, provider.model)]),
@@ -243,9 +247,10 @@ export class LlmService {
         text,
       };
     } catch (err) {
+      const latencyMs = elapsedMs();
       const error = toProviderError(err, controller.signal);
-      if (countsAgainstBreaker(error)) breaker.recordFailure(permit);
-      else breaker.release(permit);
+      if (countsAgainstBreaker(error)) await breaker.recordFailure(permit);
+      else await breaker.release(permit);
       return {
         attempt: {
           ...base,
@@ -253,7 +258,7 @@ export class LlmService {
           errorType: error.type,
           httpStatus: error.httpStatus,
           errorMessage: error.message,
-          latencyMs: elapsedMs(),
+          latencyMs,
         },
         text: null,
       };

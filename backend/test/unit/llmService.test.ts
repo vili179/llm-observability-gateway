@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { InMemoryCircuitBreaker } from '../../src/core/circuitBreaker.ts';
+import type { CircuitBreakerOptions } from '../../src/core/circuitBreaker.ts';
 import { LlmService, UnknownProviderError } from '../../src/core/llmService.ts';
 import type { LlmServiceDeps } from '../../src/core/llmService.ts';
 import { RequestQueue } from '../../src/core/requestQueue.ts';
@@ -13,13 +15,15 @@ function createQueue(maxConcurrent = 10) {
   return new RequestQueue({ maxConcurrent, maxPerWindow: 1_000, windowMs: 60_000, maxQueued: 100 });
 }
 
+const breakers = (options: CircuitBreakerOptions) => () => new InMemoryCircuitBreaker(options);
+
 function createService(providers: Provider[], overrides: Partial<LlmServiceDeps> = {}) {
   return new LlmService({
     providers,
     queue: createQueue(),
     store: new InMemoryRequestStore(),
     prices: {},
-    breaker: { failureThreshold: 3, cooldownMs: COOLDOWN_MS },
+    createBreaker: breakers({ failureThreshold: 3, cooldownMs: COOLDOWN_MS }),
     attemptTimeoutMs: ATTEMPT_TIMEOUT_MS,
     maxOutputTokens: 256,
     ...overrides,
@@ -91,7 +95,7 @@ describe('LlmService failover', () => {
     const trial = await service.generate({ prompt: 'hi' });
     expect(a.calls).toBe(4);
     expect(trial.record.finalProvider).toBe('a');
-    expect(service.providerStates()[0]).toMatchObject({ name: 'a', breaker: { state: 'closed' } });
+    expect((await service.providerStates())[0]).toMatchObject({ name: 'a', breaker: { state: 'closed' } });
   });
 
   it.each([
@@ -105,16 +109,16 @@ describe('LlmService failover', () => {
     }
 
     expect(a.calls).toBe(5);
-    expect(service.providerStates()[0]?.breaker).toMatchObject({ state: 'closed', consecutiveFailures: 0 });
+    expect((await service.providerStates())[0]?.breaker).toMatchObject({ state: 'closed', consecutiveFailures: 0 });
   });
 
   it('keeps the cool-down when the system clock is set back', async () => {
     const a = new ScriptedProvider('a', [serverError(), 'ok']);
-    const service = createService([a], { breaker: { failureThreshold: 1, cooldownMs: COOLDOWN_MS } });
+    const service = createService([a], { createBreaker: breakers({ failureThreshold: 1, cooldownMs: COOLDOWN_MS }) });
     await service.generate({ prompt: 'hi' });
     vi.setSystemTime(Date.now() - 3_600_000);
 
-    expect(service.providerStates()[0]?.breaker).toMatchObject({ state: 'open', retryInMs: COOLDOWN_MS });
+    expect((await service.providerStates())[0]?.breaker).toMatchObject({ state: 'open', retryInMs: COOLDOWN_MS });
     vi.advanceTimersByTime(COOLDOWN_MS);
     const { record } = await service.generate({ prompt: 'hi' });
     expect(record.status).toBe('success');
@@ -133,22 +137,22 @@ describe('LlmService failover', () => {
       },
     };
     // The cool-down is shorter than the timeout, so the slow call outlives it.
-    const service = createService([provider], { breaker: { failureThreshold: 3, cooldownMs: 100 } });
-    const state = () => service.providerStates()[0]?.breaker.state;
+    const service = createService([provider], { createBreaker: breakers({ failureThreshold: 3, cooldownMs: 100 }) });
+    const state = async () => (await service.providerStates())[0]?.breaker.state;
 
     const slow = service.generate({ prompt: 'slow' });
     for (let i = 0; i < 3; i += 1) await service.generate({ prompt: 'down' });
     await vi.advanceTimersByTimeAsync(100);
     const trial = service.generate({ prompt: 'trial' });
-    expect(state()).toBe('half_open');
+    expect(await state()).toBe('half_open');
 
     answerSlowCall();
     await slow;
-    expect(state()).toBe('half_open');
+    expect(await state()).toBe('half_open');
 
     await vi.advanceTimersByTimeAsync(1_000);
     await trial;
-    expect(state()).toBe('closed');
+    expect(await state()).toBe('closed');
   });
 
   it('cancels a hanging provider at the timeout and moves on', async () => {

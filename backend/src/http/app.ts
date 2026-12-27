@@ -87,8 +87,8 @@ export function createApp(deps: AppDeps): Express {
     res.json(await store.stats({ since, bucketMinutes, source }));
   });
 
-  app.get('/api/providers', (_req, res) => {
-    res.json({ providers: service.providerStates(), queue: service.queueStats() });
+  app.get('/api/providers', async (_req, res) => {
+    res.json({ providers: await service.providerStates(), queue: service.queueStats() });
   });
 
   app.use((_req, res) => {

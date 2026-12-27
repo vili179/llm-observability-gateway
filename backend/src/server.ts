@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import { ConfigError, loadConfig, loadPrices } from './config.ts';
 import type { Config } from './config.ts';
+import { InMemoryCircuitBreaker } from './core/circuitBreaker.ts';
 import { LlmService } from './core/llmService.ts';
 import { RequestQueue } from './core/requestQueue.ts';
 import { createApp } from './http/app.ts';
@@ -29,7 +30,7 @@ async function main(): Promise<void> {
     queue,
     store,
     prices,
-    breaker: config.breaker,
+    createBreaker: () => new InMemoryCircuitBreaker(config.breaker),
     attemptTimeoutMs: config.attemptTimeoutMs,
     maxOutputTokens: config.maxOutputTokens,
   });

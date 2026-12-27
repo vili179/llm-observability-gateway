@@ -62,7 +62,7 @@ export interface BenchmarkDeps {
  */
 export async function runBenchmark(deps: BenchmarkDeps): Promise<RequestRecord[]> {
   const { service, store, prompts, runId, intervalMs, sleep, log } = deps;
-  const providers = service.providerStates().map(({ name }) => name);
+  const providers = (await service.providerStates()).map(({ name }) => name);
   const history: RequestRecord[] = (await listAll(store, 'benchmark'))
     .filter((record) => record.runId === runId)
     .reverse();

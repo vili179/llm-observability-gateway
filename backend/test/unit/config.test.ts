@@ -72,6 +72,7 @@ describe('loadConfig', () => {
     ['a short API key', { API_KEY: 'short' }, 'API_KEY'],
     ['a placeholder key', { ADMIN_API_KEY: 'replace-with-a-different-value' }, 'ADMIN_API_KEY'],
     ['one key for both roles', { ADMIN_API_KEY: base.API_KEY }, 'ADMIN_API_KEY'],
+    ['a timeout above one hour', { ATTEMPT_TIMEOUT_MS: '3600001' }, 'ATTEMPT_TIMEOUT_MS'],
     ['no provider mode', { PROVIDER_MODE: '' }, 'PROVIDER_MODE'],
     ['a port that is not a number', { PORT: 'http' }, 'PORT'],
     ['an origin with a path', { CORS_ORIGINS: 'http://localhost:3000/' }, 'CORS_ORIGINS'],

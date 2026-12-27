@@ -16,6 +16,12 @@ export type RealProviderName = (typeof REAL_PROVIDERS)[number];
 const splitList = (value: string) => value.split(',').map((item) => item.trim()).filter(Boolean);
 const integer = (min: number, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
 
+/**
+ * One hour. Node fires a timer longer than about 24.8 days at once, so every attempt would time out
+ * immediately. The shutdown deadline is a multiple of this value and has to stay below that too.
+ */
+const MAX_ATTEMPT_TIMEOUT_MS = 3_600_000;
+
 const secret = z
   .string()
   .min(16, 'must have at least 16 characters')
@@ -80,7 +86,7 @@ const envSchema = z
     MOCK_SEED: integer(0).default(42),
 
     PRICES_FILE: z.string().default('config/prices.json'),
-    ATTEMPT_TIMEOUT_MS: integer(1).default(15_000),
+    ATTEMPT_TIMEOUT_MS: integer(1, MAX_ATTEMPT_TIMEOUT_MS).default(15_000),
     MAX_OUTPUT_TOKENS: integer(1).default(512),
     QUEUE_MAX_CONCURRENT: integer(1).default(4),
     QUEUE_MAX_PER_MINUTE: integer(1).default(50),

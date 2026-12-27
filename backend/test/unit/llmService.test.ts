@@ -108,6 +108,37 @@ describe('LlmService failover', () => {
     expect(service.providerStates()[0]?.breaker).toMatchObject({ state: 'closed', consecutiveFailures: 0 });
   });
 
+  it('lets only the trial close a breaker, not a slow call from before the outage', async () => {
+    let answerSlowCall = () => {};
+    const provider: Provider = {
+      name: 'a',
+      model: 'a-model',
+      generate: async (prompt) => {
+        if (prompt === 'down') throw serverError();
+        if (prompt === 'slow') await new Promise<void>((resolve) => (answerSlowCall = resolve));
+        if (prompt === 'trial') await new Promise((resolve) => setTimeout(resolve, 1_000));
+        return { text: 'done', model: 'a-model', usage: null };
+      },
+    };
+    // The cool-down is shorter than the timeout, so the slow call outlives it.
+    const service = createService([provider], { breaker: { failureThreshold: 3, cooldownMs: 100 } });
+    const state = () => service.providerStates()[0]?.breaker.state;
+
+    const slow = service.generate({ prompt: 'slow' });
+    for (let i = 0; i < 3; i += 1) await service.generate({ prompt: 'down' });
+    await vi.advanceTimersByTimeAsync(100);
+    const trial = service.generate({ prompt: 'trial' });
+    expect(state()).toBe('half_open');
+
+    answerSlowCall();
+    await slow;
+    expect(state()).toBe('half_open');
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await trial;
+    expect(state()).toBe('closed');
+  });
+
   it('cancels a hanging provider at the timeout and moves on', async () => {
     const a = new ScriptedProvider('a', ['hang']);
     const pending = createService([a, new ScriptedProvider('b', ['ok'])]).generate({ prompt: 'hi' });

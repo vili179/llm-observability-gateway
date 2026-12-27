@@ -185,7 +185,8 @@ export class LlmService {
       costUsd: null,
     };
 
-    if (!breaker.allowRequest()) {
+    const permit = breaker.acquire();
+    if (permit === null) {
       return {
         attempt: {
           ...base,
@@ -206,7 +207,7 @@ export class LlmService {
         signal: controller.signal,
         maxOutputTokens: this.#deps.maxOutputTokens,
       });
-      breaker.recordSuccess();
+      breaker.recordSuccess(permit);
       return {
         attempt: {
           ...base,
@@ -223,8 +224,8 @@ export class LlmService {
       };
     } catch (err) {
       const error = toProviderError(err, controller.signal);
-      if (countsAgainstBreaker(error)) breaker.recordFailure();
-      else breaker.release();
+      if (countsAgainstBreaker(error)) breaker.recordFailure(permit);
+      else breaker.release(permit);
       return {
         attempt: {
           ...base,

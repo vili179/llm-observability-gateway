@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CircuitBreaker } from '../../src/core/circuitBreaker.ts';
+import type { Permit } from '../../src/core/circuitBreaker.ts';
 
 const COOLDOWN_MS = 30_000;
 
@@ -12,30 +13,36 @@ describe('CircuitBreaker', () => {
     breaker = new CircuitBreaker({ failureThreshold: 3, cooldownMs: COOLDOWN_MS, now: () => clock });
   });
 
+  function acquire(): Permit {
+    const permit = breaker.acquire();
+    if (permit === null) throw new Error('the breaker refused the call');
+    return permit;
+  }
+
   function fail(times: number) {
     for (let i = 0; i < times; i += 1) {
-      breaker.recordFailure();
+      breaker.recordFailure(acquire());
     }
   }
 
   /** Opens the breaker, waits out the cool-down and takes the trial slot. */
-  function startTrial() {
+  function startTrial(): Permit {
     fail(3);
     clock += COOLDOWN_MS;
-    expect(breaker.allowRequest()).toBe(true);
+    return acquire();
   }
 
   it('starts closed and allows requests', () => {
-    expect(breaker.allowRequest()).toBe(true);
+    expect(breaker.acquire()).not.toBeNull();
     expect(breaker.snapshot()).toEqual({ state: 'closed', consecutiveFailures: 0, retryAt: null });
   });
 
   it('opens after three consecutive failures', () => {
     fail(2);
-    expect(breaker.allowRequest()).toBe(true);
+    expect(breaker.acquire()).not.toBeNull();
 
     fail(1);
-    expect(breaker.allowRequest()).toBe(false);
+    expect(breaker.acquire()).toBeNull();
     expect(breaker.snapshot()).toEqual({
       state: 'open',
       consecutiveFailures: 3,
@@ -45,7 +52,7 @@ describe('CircuitBreaker', () => {
 
   it('resets the failure count on success', () => {
     fail(2);
-    breaker.recordSuccess();
+    breaker.recordSuccess(acquire());
     fail(2);
     expect(breaker.snapshot()).toMatchObject({ state: 'closed', consecutiveFailures: 2 });
   });
@@ -54,45 +61,69 @@ describe('CircuitBreaker', () => {
     fail(3);
 
     clock += COOLDOWN_MS - 1;
-    expect(breaker.allowRequest()).toBe(false);
+    expect(breaker.acquire()).toBeNull();
 
     clock += 1;
-    expect(breaker.allowRequest()).toBe(true);
+    expect(breaker.acquire()).not.toBeNull();
     expect(breaker.snapshot().state).toBe('half_open');
-    expect(breaker.allowRequest()).toBe(false);
+    expect(breaker.acquire()).toBeNull();
   });
 
   it('closes after a successful trial', () => {
-    startTrial();
-    breaker.recordSuccess();
+    breaker.recordSuccess(startTrial());
     expect(breaker.snapshot()).toEqual({ state: 'closed', consecutiveFailures: 0, retryAt: null });
-    expect(breaker.allowRequest()).toBe(true);
+    expect(breaker.acquire()).not.toBeNull();
   });
 
   it('re-opens with a fresh cool-down after a failed trial', () => {
-    startTrial();
+    const trial = startTrial();
     clock += 500;
-    breaker.recordFailure();
+    breaker.recordFailure(trial);
     expect(breaker.snapshot()).toMatchObject({ state: 'open', retryAt: clock + COOLDOWN_MS });
-    expect(breaker.allowRequest()).toBe(false);
+    expect(breaker.acquire()).toBeNull();
   });
 
   it('frees the trial slot on release without changing state', () => {
-    startTrial();
-    breaker.release();
+    breaker.release(startTrial());
     expect(breaker.snapshot().state).toBe('half_open');
-    expect(breaker.allowRequest()).toBe(true);
-    expect(breaker.allowRequest()).toBe(false);
+    expect(breaker.acquire()).not.toBeNull();
+    expect(breaker.acquire()).toBeNull();
   });
 
-  it('ignores results reported while open', () => {
-    fail(3);
-    const opened = breaker.snapshot();
+  describe('a call that started before the breaker opened', () => {
+    const outcomes = [
+      ['success', (permit: Permit) => breaker.recordSuccess(permit)],
+      ['failure', (permit: Permit) => breaker.recordFailure(permit)],
+      ['release', (permit: Permit) => breaker.release(permit)],
+    ] as const;
 
-    clock += 1_000;
-    breaker.recordFailure();
-    expect(breaker.snapshot()).toEqual(opened);
-    breaker.recordSuccess();
-    expect(breaker.snapshot()).toEqual(opened);
+    it.each(outcomes)('changes nothing while open: %s', (_label, settle) => {
+      const late = acquire();
+      fail(3);
+      const opened = breaker.snapshot();
+
+      clock += 1_000;
+      settle(late);
+      expect(breaker.snapshot()).toEqual(opened);
+    });
+
+    it.each(outcomes)('does not decide the trial or free its slot: %s', (_label, settle) => {
+      const late = acquire();
+      const trial = startTrial();
+
+      settle(late);
+      expect(breaker.snapshot().state).toBe('half_open');
+      expect(breaker.acquire()).toBeNull();
+
+      breaker.recordSuccess(trial);
+      expect(breaker.snapshot().state).toBe('closed');
+    });
+
+    it('does not count after the breaker has closed again', () => {
+      const late = acquire();
+      breaker.recordSuccess(startTrial());
+      breaker.recordFailure(late);
+      expect(breaker.snapshot()).toMatchObject({ state: 'closed', consecutiveFailures: 0 });
+    });
   });
 });

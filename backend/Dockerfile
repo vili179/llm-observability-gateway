@@ -6,6 +6,9 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
+# The other scripts are development tools. This one fills the dashboard of a demo deployment.
+COPY scripts/seed-demo.ts ./scripts/
+COPY scripts/lib/demoRecords.ts ./scripts/lib/
 RUN npm run build && npm prune --omit=dev
 
 FROM node:26.15.1-slim

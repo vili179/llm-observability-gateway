@@ -1,0 +1,60 @@
+# The demo stack on the instance. deploy.sh copies this file there, and host/bootstrap.sh writes
+# the .env file next to it.
+name: llm-obs-demo
+
+x-logging: &logging
+  driver: awslogs
+  options:
+    # The Docker daemon sends the logs with the instance role, so containers need no credentials.
+    awslogs-region: ${AWS_REGION:?}
+    awslogs-group: /llm-obs/demo
+    tag: "{{.Name}}/{{.ID}}"
+
+services:
+  mongo:
+    # The official image from Amazon's public registry, which avoids the pull limits of Docker Hub.
+    image: public.ecr.aws/docker/library/mongo:8
+    # MongoDB would otherwise size its cache for the whole machine, which it shares here.
+    command: ["mongod", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.25"]
+    volumes:
+      - mongo-data:/data/db
+    mem_limit: 768m
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  backend:
+    image: ${BACKEND_IMAGE:?}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      MONGODB_URI: mongodb://mongo:27017
+      API_KEY: ${API_KEY:?}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?}
+      # Fixed, not configurable: no provider key may ever reach this machine.
+      PROVIDER_MODE: mock
+      # The first provider fails 30% of its calls, so failover and the breaker are visible.
+      MOCK_PROVIDERS: mock-a:50:0.3,mock-b:50:0,mock-c:50:0
+    mem_limit: 384m
+    restart: unless-stopped
+    stop_grace_period: 60s
+    logging: *logging
+
+  frontend:
+    image: ${FRONTEND_IMAGE:?}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+    mem_limit: 64m
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  mongo-data:

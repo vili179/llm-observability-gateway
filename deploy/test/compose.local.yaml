@@ -1,0 +1,14 @@
+# Lets the AWS Compose file run on a development machine: local logs, and a port on loopback only.
+x-logging: &logging
+  driver: json-file
+  options: !reset null
+
+services:
+  mongo:
+    logging: *logging
+  backend:
+    logging: *logging
+  frontend:
+    logging: *logging
+    ports: !override
+      - "127.0.0.1:18080:80"

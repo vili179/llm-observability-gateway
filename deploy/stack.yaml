@@ -1,0 +1,143 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Short-lived demo of the LLM observability gateway on one instance, with mock providers only.
+
+Parameters:
+  AllowedCidr:
+    Type: String
+    Description: The only addresses that may open the demo, for example 203.0.113.7/32.
+    AllowedPattern: ^(\d{1,3}\.){3}\d{1,3}/(1[6-9]|2\d|3[0-2])$
+    ConstraintDescription: must be an IPv4 range of /16 or smaller
+  MaxLifetimeMinutes:
+    Type: Number
+    Description: The instance terminates itself after this time, so a forgotten demo stops costing money.
+    Default: 240
+    MinValue: 30
+    MaxValue: 1440
+  InstanceType:
+    Type: String
+    Default: t4g.small
+    AllowedValues: [t4g.small, t4g.medium]
+  ImageId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Description: The current Amazon Linux 2023 image for arm64, which AWS publishes as a public parameter.
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+
+Resources:
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: /llm-obs/demo
+      RetentionInDays: 7
+
+  # Uses the default VPC. There is no port 22: administration goes through Systems Manager.
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: HTTP from one address range
+      SecurityGroupIngress:
+        - Description: Dashboard and API
+          IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: !Ref AllowedCidr
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: demo
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadDemoParameters
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/llm-obs/demo/*
+              # The managed policy above lets an instance read every parameter in the account.
+              # Only an explicit deny can take that back.
+              - Sid: DenyOtherParameters
+                Effect: Deny
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                NotResource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/llm-obs/demo/*
+              # This action does not support resource-level permissions.
+              - Sid: LogInToRegistry
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: PullDemoImages
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/llm-obs-demo/backend
+                  - !Sub arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/llm-obs-demo/frontend
+              - Sid: WriteDemoLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/llm-obs/demo:*
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref InstanceRole
+
+  Instance:
+    Type: AWS::EC2::Instance
+    # The log group must outlive the instance, or the last log lines have nowhere to go.
+    DependsOn: LogGroup
+    Properties:
+      ImageId: !Ref ImageId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref InstanceProfile
+      SecurityGroupIds:
+        - !GetAtt SecurityGroup.GroupId
+      # Turns the shutdown timer below into the end of all charges for the instance and its disk.
+      InstanceInitiatedShutdownBehavior: terminate
+      # T4g defaults to "unlimited", which bills extra for sustained CPU use.
+      CreditSpecification:
+        CPUCredits: standard
+      MetadataOptions:
+        HttpTokens: required
+        # One hop reaches the host only. A compromised container cannot fetch the role's credentials.
+        HttpPutResponseHopLimit: 1
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeType: gp3
+            VolumeSize: 16
+            Encrypted: true
+            DeleteOnTermination: true
+      PropagateTagsToVolumeOnCreation: true
+      Tags:
+        - Key: Name
+          Value: llm-obs-demo
+      # Only the timer runs here, so it is set even when the setup afterwards fails.
+      # deploy.sh does the rest through Run Command, which returns its output and can be repeated.
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          shutdown -h +${MaxLifetimeMinutes}
+
+Outputs:
+  InstanceId:
+    Value: !Ref Instance
+  Url:
+    Value: !Sub http://${Instance.PublicDnsName}

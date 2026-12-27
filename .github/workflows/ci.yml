@@ -83,13 +83,24 @@ jobs:
         env:
           GCP_PROJECT: unused
 
-  images:
+  stack:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        image: [backend, frontend]
+    env:
+      # mock-a fails every call, so every answer depends on failover.
+      MOCK_PROVIDERS: mock-a:50:1,mock-b:50:0
     steps:
       - uses: actions/checkout@v7
-      # Build only. Nothing is pushed, so this job needs no registry permissions.
-      - name: Build the ${{ matrix.image }} image
-        run: docker build ${{ matrix.image }}
+      - name: Generate keys for this run
+        run: |
+          echo "API_KEY=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+          echo "ADMIN_API_KEY=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+      # Nothing is pushed, so this job needs no registry permissions.
+      - name: Build both images and start the stack
+        run: docker compose up --build --detach --wait --wait-timeout 180
+      - name: Smoke test
+        run: deploy/smoke.sh http://127.0.0.1:8080
+      - name: Failure test
+        run: deploy/test/failure-test.sh
+      - name: Logs
+        if: failure()
+        run: docker compose logs --tail 100

@@ -6,6 +6,10 @@ In a [load test with mock providers](docs/results/loadtest.md), where the first 
 
 The gateway stores one record per finished request, with every provider attempt, its latency and its error. A React dashboard reads these records and refreshes every 10 seconds.
 
+![Dashboard: request totals, an open circuit breaker on the first of three providers, latency and attempts per provider](docs/images/dashboard.png)
+
+*The dashboard with mock providers and synthetic requests. The first provider failed three times in a row, so its breaker is open.*
+
 ## Architecture
 
 ```mermaid
@@ -137,8 +141,9 @@ npm ci
 npm test
 ```
 
-The MongoDB tests run only when `MONGODB_URI` is set. They create a temporary database and delete it afterwards. [CI](.github/workflows/ci.yml) runs them against MongoDB 8, and it also runs the frontend tests and builds both images.
+The MongoDB tests run only when `MONGODB_URI` is set. They create a temporary database and delete it afterwards. [CI](.github/workflows/ci.yml) runs them against MongoDB 8, and it also runs the frontend tests.
 
+- A [failure test](deploy/test/failure-test.sh) starts the whole Compose stack in CI and breaks it: the first provider fails every call, and then MongoDB stops. Callers must still get answers.
 - One [contract test suite](backend/test/integration/storeContract.ts) runs against both the in-memory store and MongoDB.
 - The [API tests](backend/test/integration/api.test.ts) check that prompts, answers and provider error messages stay hidden without a key.
 

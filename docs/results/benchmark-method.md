@@ -28,6 +28,8 @@ The benchmark sends the same 35 short prompts to three providers on three days: 
 - A run can be interrupted. The same command continues it and skips every prompt and provider pair that is already stored. Only a call in progress at that moment is sent again.
 - Test calls made while choosing the settings are not part of the results.
 
+- The provider code was not changed between the three days. Fixes found in review were applied after the last run.
+
 ## Daily command
 
 Run from `backend/`, with the provider keys in `.env` and MongoDB running. Change only the run id.
@@ -53,7 +55,7 @@ npm run benchmark -- --summary
 - **Other places or times.** All calls come from one laptop (Apple M2, 8 GB, macOS) on one network in the US Central time zone, once a day for three days. Latency includes that network.
 - **Reliable tail latency.** With at most 35 calls per provider and day, p95 rests on the two slowest calls of a day.
 - **Answer quality.** Answers are stored but not graded. "ok" means that the provider returned text.
-- **Truncated answers.** When a model returns text, the runner does not record why it stopped. An output token count of 1024 would be the only hint.
+- **Truncated answers.** These runs did not record why a model stopped. The gateway stores the finish reason since then. An output token count of 1024 would be the only hint.
 - **Behavior under load.** Calls are sequential. This is synthetic traffic, not real usage.
 
 Costs stored with the records are estimates at paid list prices from [`backend/config/prices.json`](../../backend/config/prices.json). They are not amounts that were billed.

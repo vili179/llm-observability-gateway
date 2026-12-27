@@ -301,7 +301,7 @@ describe('GET /api/providers', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       providers: [
-        { name: 'a', model: 'a-model', breaker: { state: 'closed', consecutiveFailures: 0, retryAt: null } },
+        { name: 'a', model: 'a-model', breaker: { state: 'closed', consecutiveFailures: 0, retryInMs: null } },
       ],
       queue: { active: 0, queued: 0, startsInWindow: 0 },
     });

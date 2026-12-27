@@ -108,6 +108,18 @@ describe('LlmService failover', () => {
     expect(service.providerStates()[0]?.breaker).toMatchObject({ state: 'closed', consecutiveFailures: 0 });
   });
 
+  it('keeps the cool-down when the system clock is set back', async () => {
+    const a = new ScriptedProvider('a', [serverError(), 'ok']);
+    const service = createService([a], { breaker: { failureThreshold: 1, cooldownMs: COOLDOWN_MS } });
+    await service.generate({ prompt: 'hi' });
+    vi.setSystemTime(Date.now() - 3_600_000);
+
+    expect(service.providerStates()[0]?.breaker).toMatchObject({ state: 'open', retryInMs: COOLDOWN_MS });
+    vi.advanceTimersByTime(COOLDOWN_MS);
+    const { record } = await service.generate({ prompt: 'hi' });
+    expect(record.status).toBe('success');
+  });
+
   it('lets only the trial close a breaker, not a slow call from before the outage', async () => {
     let answerSlowCall = () => {};
     const provider: Provider = {

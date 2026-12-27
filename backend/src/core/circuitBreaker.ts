@@ -4,14 +4,15 @@ export interface CircuitBreakerOptions {
   /** Consecutive failures that open the breaker. */
   failureThreshold: number;
   cooldownMs: number;
+  /** Must be monotonic. A wall clock set back during an outage would extend the cool-down. */
   now?: () => number;
 }
 
 export interface BreakerSnapshot {
   state: BreakerState;
   consecutiveFailures: number;
-  /** Epoch ms from which a trial is allowed. Null unless the breaker is open. */
-  retryAt: number | null;
+  /** Time left until a trial is allowed. Null unless the breaker is open. */
+  retryInMs: number | null;
 }
 
 /** Says which period between two outages a call belongs to. Opaque to callers. */
@@ -43,7 +44,7 @@ export class CircuitBreaker {
   constructor(options: CircuitBreakerOptions) {
     this.#failureThreshold = options.failureThreshold;
     this.#cooldownMs = options.cooldownMs;
-    this.#now = options.now ?? Date.now;
+    this.#now = options.now ?? (() => performance.now());
   }
 
   /** Null means: do not call the provider. Can move open to half_open and claim the trial slot. */
@@ -90,7 +91,7 @@ export class CircuitBreaker {
     return {
       state: this.#state,
       consecutiveFailures: this.#consecutiveFailures,
-      retryAt: this.#state === 'open' ? this.#retryAt : null,
+      retryInMs: this.#state === 'open' ? Math.max(0, Math.ceil(this.#retryAt - this.#now())) : null,
     };
   }
 }

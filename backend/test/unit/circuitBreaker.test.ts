@@ -34,7 +34,7 @@ describe('CircuitBreaker', () => {
 
   it('starts closed and allows requests', () => {
     expect(breaker.acquire()).not.toBeNull();
-    expect(breaker.snapshot()).toEqual({ state: 'closed', consecutiveFailures: 0, retryAt: null });
+    expect(breaker.snapshot()).toEqual({ state: 'closed', consecutiveFailures: 0, retryInMs: null });
   });
 
   it('opens after three consecutive failures', () => {
@@ -46,7 +46,7 @@ describe('CircuitBreaker', () => {
     expect(breaker.snapshot()).toEqual({
       state: 'open',
       consecutiveFailures: 3,
-      retryAt: clock + COOLDOWN_MS,
+      retryInMs: COOLDOWN_MS,
     });
   });
 
@@ -71,7 +71,7 @@ describe('CircuitBreaker', () => {
 
   it('closes after a successful trial', () => {
     breaker.recordSuccess(startTrial());
-    expect(breaker.snapshot()).toEqual({ state: 'closed', consecutiveFailures: 0, retryAt: null });
+    expect(breaker.snapshot()).toEqual({ state: 'closed', consecutiveFailures: 0, retryInMs: null });
     expect(breaker.acquire()).not.toBeNull();
   });
 
@@ -79,7 +79,7 @@ describe('CircuitBreaker', () => {
     const trial = startTrial();
     clock += 500;
     breaker.recordFailure(trial);
-    expect(breaker.snapshot()).toMatchObject({ state: 'open', retryAt: clock + COOLDOWN_MS });
+    expect(breaker.snapshot()).toMatchObject({ state: 'open', retryInMs: COOLDOWN_MS });
     expect(breaker.acquire()).toBeNull();
   });
 
@@ -100,11 +100,11 @@ describe('CircuitBreaker', () => {
     it.each(outcomes)('changes nothing while open: %s', (_label, settle) => {
       const late = acquire();
       fail(3);
-      const opened = breaker.snapshot();
-
       clock += 1_000;
+      const before = breaker.snapshot();
       settle(late);
-      expect(breaker.snapshot()).toEqual(opened);
+      expect(breaker.snapshot()).toEqual(before);
+      expect(before).toMatchObject({ state: 'open', retryInMs: COOLDOWN_MS - 1_000 });
     });
 
     it.each(outcomes)('does not decide the trial or free its slot: %s', (_label, settle) => {

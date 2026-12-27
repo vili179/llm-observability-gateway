@@ -21,7 +21,7 @@ export interface LlmServiceDeps {
   /** Applies to each provider separately, so the worst case is this times the provider count. */
   attemptTimeoutMs: number;
   maxOutputTokens: number;
-  /** Wall clock, for timestamps and the breaker. */
+  /** Wall clock, for timestamps only. */
   now?: () => number;
   logError?: (message: string, err: unknown) => void;
 }
@@ -86,7 +86,7 @@ export class LlmService {
     this.#now = deps.now ?? (() => Date.now());
     this.#routes = deps.providers.map((provider) => ({
       provider,
-      breaker: new CircuitBreaker({ ...deps.breaker, now: this.#now }),
+      breaker: new CircuitBreaker(deps.breaker),
     }));
   }
 

@@ -69,6 +69,10 @@ scripts/export_tableau.sh
 
 The [build sheet](../docs/results/tableau-dashboard.md) describes the dashboard.
 
+## The same steps in Airflow
+
+[`airflow/`](airflow/README.md) runs export, load, build and test as one local DAG with retries.
+
 ## The same summary in Spark
 
 [`spark/`](spark/README.md) rebuilds `provider_summary` with PySpark on one machine and compares it with the dbt result.

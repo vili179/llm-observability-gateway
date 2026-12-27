@@ -350,8 +350,14 @@ export default function App() {
             })}
           </div>
           <div style={{ fontSize: 11, color: C.textDim, marginTop: 12 }}>
-            Queue: <span style={{ color: live.queue.rejected > 0 ? C.red : C.text }}>{live.queue.active} running · {live.queue.queued} waiting · {live.queue.rejected} rejected since start</span>
+            {/* Each instance has its own queue, and the API answers for the one that got the request. */}
+            {live.coordination === "off" ? "Queue" : "Queue of one instance"}: <span style={{ color: live.queue.rejected > 0 ? C.red : C.text }}>{live.queue.active} running · {live.queue.queued} waiting · {live.queue.rejected} rejected since start</span>
           </div>
+          {live.coordination === "degraded" && (
+            <div style={{ fontSize: 11, color: C.amber, marginTop: 6 }}>
+              Redis is unavailable. Breaker states and rate limits apply to each instance separately.
+            </div>
+          )}
         </Panel>
       )}
 

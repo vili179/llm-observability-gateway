@@ -27,6 +27,7 @@ const PROVIDERS = {
     { name: 'gemini', model: 'gemini-model', breaker: { state: 'closed', consecutiveFailures: 0, retryInMs: null } },
   ],
   queue: { active: 2, queued: 7, startsInWindow: 9, rejected: 4 },
+  coordination: 'off',
 };
 
 const response = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
@@ -81,6 +82,14 @@ test('shows the breaker of each provider in failover order, and the queue', asyn
     expect.stringMatching(/2.*gemini.*breaker closed/),
   ]);
   expect(screen.getByText('2 running · 7 waiting · 4 rejected since start')).toBeInTheDocument();
+  expect(screen.queryByText(/Redis is unavailable/)).not.toBeInTheDocument();
+});
+
+test('says when the instances have lost their shared state', async () => {
+  mockApi({ providers: () => response({ ...PROVIDERS, coordination: 'degraded' }) });
+  render(<App />);
+
+  expect(await screen.findByText(/Redis is unavailable/)).toBeInTheDocument();
 });
 
 test('says that an open breaker waits for a request once its cool-down is over', async () => {

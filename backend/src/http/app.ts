@@ -2,6 +2,7 @@ import cors from 'cors';
 import express from 'express';
 import type { Express } from 'express';
 import type { LlmService } from '../core/llmService.ts';
+import type { CoordinationStatus } from '../shared/coordination.ts';
 import type { RequestStore, StoredRequest } from '../store/requestStore.ts';
 import type { RequestRecord } from '../types.ts';
 import { hasApiKey, requireApiKey } from './auth.ts';
@@ -12,6 +13,7 @@ import { STATS_WINDOWS, generateBodySchema, listQuerySchema, statsQuerySchema } 
 export interface AppDeps {
   service: LlmService;
   store: RequestStore;
+  coordinationStatus: () => CoordinationStatus;
   /** Allows generating, and reading prompts and responses. */
   apiKey: string;
   /** Allows deleting, and nothing else. */
@@ -26,7 +28,7 @@ const BODY_LIMIT = '64kb';
 
 /** Builds the app without listening, so tests can drive it without opening a fixed port. */
 export function createApp(deps: AppDeps): Express {
-  const { service, store, apiKey, adminApiKey, corsOrigins } = deps;
+  const { service, store, coordinationStatus, apiKey, adminApiKey, corsOrigins } = deps;
   const log: Log = deps.log ?? ((message, err) => console.error(message, err));
   const now = deps.now ?? (() => Date.now());
 
@@ -88,7 +90,8 @@ export function createApp(deps: AppDeps): Express {
   });
 
   app.get('/api/providers', async (_req, res) => {
-    res.json({ providers: await service.providerStates(), queue: service.queueStats() });
+    const providers = await service.providerStates();
+    res.json({ providers, queue: service.queueStats(), coordination: coordinationStatus() });
   });
 
   app.use((_req, res) => {

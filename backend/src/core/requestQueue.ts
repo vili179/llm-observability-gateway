@@ -12,6 +12,12 @@ export class QueueStoppedError extends Error {
   }
 }
 
+/** A limit on task starts that applies beyond this queue, e.g. to all instances together. */
+export interface StartLimit {
+  /** Records a start and resolves to 0, or resolves to the time in ms to wait before asking again. Must not reject. */
+  reserve(): Promise<number>;
+}
+
 export interface RequestQueueOptions {
   maxConcurrent: number;
   /** Most task starts allowed in any windowMs span. */
@@ -19,6 +25,8 @@ export interface RequestQueueOptions {
   windowMs: number;
   /** Most tasks allowed to wait. Tasks that can start at once do not count. */
   maxQueued: number;
+  /** Asked before each start, in addition to the limits above. */
+  startLimit?: StartLimit | undefined;
   now?: () => number;
 }
 
@@ -31,6 +39,11 @@ export interface QueueStats {
    * for each one would add database writes at the moment the gateway is overloaded.
    */
   rejected: number;
+}
+
+interface Hold {
+  timer: NodeJS.Timeout;
+  end: () => void;
 }
 
 interface QueueEntry {
@@ -46,6 +59,10 @@ interface QueueEntry {
  * A sliding window, unlike a fixed one, cannot let through two full bursts around a window
  * boundary. The cost is one stored timestamp per start, at most maxPerWindow of them.
  *
+ * A task held back by the optional StartLimit keeps its place among the running tasks. A task with a
+ * higher priority that arrives meanwhile cannot overtake it, which spares the queue a second,
+ * asynchronous way to pick the next task.
+ *
  * Waiting tasks are lost if the process dies, and strict priority can starve low priorities.
  */
 export class RequestQueue {
@@ -53,12 +70,15 @@ export class RequestQueue {
   readonly #maxPerWindow: number;
   readonly #windowMs: number;
   readonly #maxQueued: number;
+  readonly #startLimit: StartLimit | undefined;
   readonly #now: () => number;
 
   /** Sorted by priority, highest first, then by arrival. */
   readonly #waiting: QueueEntry[] = [];
   /** Start times still inside the window, oldest first. */
   readonly #starts: number[] = [];
+  /** Tasks that hold a concurrency slot but wait for the StartLimit. */
+  readonly #held = new Set<Hold>();
   #active = 0;
   #rejected = 0;
   #timer: NodeJS.Timeout | null = null;
@@ -69,6 +89,7 @@ export class RequestQueue {
     this.#maxPerWindow = options.maxPerWindow;
     this.#windowMs = options.windowMs;
     this.#maxQueued = options.maxQueued;
+    this.#startLimit = options.startLimit;
     // Monotonic: a wall clock set back by NTP would stall the window.
     this.#now = options.now ?? (() => performance.now());
   }
@@ -110,13 +131,18 @@ export class RequestQueue {
     for (const entry of this.#waiting.splice(0)) {
       entry.reject(new QueueStoppedError());
     }
+    // They have not started, and their wait could outlast the shutdown deadline.
+    for (const { timer, end } of this.#held) {
+      clearTimeout(timer);
+      end();
+    }
   }
 
   stats(): QueueStats {
     this.#dropExpiredStarts();
     return {
-      active: this.#active,
-      queued: this.#waiting.length,
+      active: this.#active - this.#held.size,
+      queued: this.#waiting.length + this.#held.size,
       startsInWindow: this.#starts.length,
       rejected: this.#rejected,
     };
@@ -134,13 +160,37 @@ export class RequestQueue {
   }
 
   async #start(entry: QueueEntry): Promise<void> {
-    const startedAt = this.#now();
     // Counted before the task runs, so a task that enqueues more work sees correct limits.
     this.#active += 1;
-    this.#starts.push(startedAt);
-    await entry.run(Math.round(startedAt - entry.enqueuedAt));
+    const reservedAt = this.#now();
+    this.#starts.push(reservedAt);
+    if (this.#startLimit) {
+      await this.#awaitStartLimit(this.#startLimit);
+      this.#moveStartToNow(reservedAt);
+    }
+    if (this.#stopped) entry.reject(new QueueStoppedError());
+    else await entry.run(Math.round(this.#now() - entry.enqueuedAt));
     this.#active -= 1;
     this.#drain();
+  }
+
+  async #awaitStartLimit(limit: StartLimit): Promise<void> {
+    while (!this.#stopped) {
+      const waitMs = await limit.reserve();
+      if (waitMs <= 0 || this.#stopped) return;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const hold: Hold = { timer: setTimeout(resolve, waitMs), end: resolve };
+      this.#held.add(hold);
+      await promise;
+      this.#held.delete(hold);
+    }
+  }
+
+  /** After a long hold, the reserved start may have left the window before the task began. */
+  #moveStartToNow(reservedAt: number): void {
+    const index = this.#starts.indexOf(reservedAt);
+    if (index !== -1) this.#starts.splice(index, 1);
+    this.#starts.push(this.#now());
   }
 
   #hasCapacity(): boolean {

@@ -163,4 +163,50 @@ describe('RequestQueue', () => {
     await expect(queue.enqueue(async () => {})).rejects.toBeInstanceOf(QueueStoppedError);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  describe('with a start limit', () => {
+    it('holds a task back until the limit allows it, and reports the whole wait', async () => {
+      const reserve = vi.fn().mockResolvedValueOnce(5_000).mockResolvedValueOnce(2_000).mockResolvedValue(0);
+      const queue = createQueue({ startLimit: { reserve } });
+      const task = vi.fn(async (queuedMs: number) => queuedMs);
+      const result = queue.enqueue(task);
+
+      await vi.advanceTimersByTimeAsync(6_999);
+      expect(task).not.toHaveBeenCalled();
+      expect(queue.stats()).toMatchObject({ active: 0, queued: 1 });
+
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(result).resolves.toBe(7_000);
+      expect(queue.stats()).toMatchObject({ active: 0, queued: 0 });
+    });
+
+    it('counts a held task in its own window from its real start', async () => {
+      // Another instance used up the shared limit, then the storage of that limit goes away.
+      const reserve = vi.fn().mockResolvedValueOnce(60_000).mockResolvedValue(0);
+      const queue = createQueue({ maxConcurrent: 1, maxPerWindow: 1, startLimit: { reserve } });
+      const startedAt: number[] = [];
+      const task = async () => {
+        startedAt.push(performance.now());
+      };
+      const both = Promise.all([queue.enqueue(task), queue.enqueue(task)]);
+
+      await vi.advanceTimersByTimeAsync(120_000);
+      await both;
+      expect(startedAt[1]! - startedAt[0]!).toBe(60_000);
+    });
+
+    it('rejects a task that is held back when the queue stops', async () => {
+      const queue = createQueue({ startLimit: { reserve: async () => 60_000 } });
+      const task = vi.fn(async () => {});
+      const rejected = expect(queue.enqueue(task)).rejects.toBeInstanceOf(QueueStoppedError);
+      await vi.advanceTimersByTimeAsync(0);
+
+      queue.stop();
+
+      await rejected;
+      expect(task).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(queue.stats()).toMatchObject({ active: 0, queued: 0 });
+    });
+  });
 });

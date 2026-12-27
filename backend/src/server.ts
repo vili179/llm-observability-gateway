@@ -1,13 +1,13 @@
 import { once } from 'node:events';
 import { ConfigError, loadConfig, loadPrices } from './config.ts';
 import type { Config } from './config.ts';
-import { InMemoryCircuitBreaker } from './core/circuitBreaker.ts';
 import { LlmService } from './core/llmService.ts';
 import { RequestQueue } from './core/requestQueue.ts';
 import { createApp } from './http/app.ts';
 import { buildProviders } from './providers/build.ts';
 import { connectMongoStore } from './store/connect.ts';
 import type { StoreConnection } from './store/connect.ts';
+import { connectCoordination } from './shared/coordination.ts';
 import { InMemoryRequestStore } from './store/requestStore.ts';
 
 const SHUTDOWN_GRACE_MS = 5_000;
@@ -24,19 +24,21 @@ async function main(): Promise<void> {
   const prices = await loadPrices(config.pricesFile);
   const providers = buildProviders(config.providers);
   const { store, close: closeStore } = await connectStore(config.mongo);
-  const queue = new RequestQueue(config.queue);
+  const coordination = await connectCoordination(config);
+  const queue = new RequestQueue({ ...config.queue, startLimit: coordination.startLimit });
   const service = new LlmService({
     providers,
     queue,
     store,
     prices,
-    createBreaker: () => new InMemoryCircuitBreaker(config.breaker),
+    createBreaker: coordination.createBreaker,
     attemptTimeoutMs: config.attemptTimeoutMs,
     maxOutputTokens: config.maxOutputTokens,
   });
   const app = createApp({
     service,
     store,
+    coordinationStatus: coordination.status,
     apiKey: config.apiKey,
     adminApiKey: config.adminApiKey,
     corsOrigins: config.corsOrigins,
@@ -63,6 +65,7 @@ async function main(): Promise<void> {
     await closed;
     // Last, because requests in progress still have to be saved.
     await closeStore();
+    coordination.close();
     console.log('shut down cleanly');
   };
 

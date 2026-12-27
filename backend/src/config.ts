@@ -39,6 +39,8 @@ const providerKey = z
 
 const isOrigin = (value: string) => URL.canParse(value) && new URL(value).origin === value;
 
+const isRedisUrl = (value: string) => URL.canParse(value) && ['redis:', 'rediss:'].includes(new URL(value).protocol);
+
 const mockProviderSchema = z
   .string()
   .regex(/^[^:]+:\d+:\d+(\.\d+)?$/, 'must look like name:latencyMs:failureRate')
@@ -54,6 +56,7 @@ const envSchema = z
     PORT: integer(0, 65_535).default(8888),
     MONGODB_URI: z.string().optional(),
     MONGODB_DB: z.string().default('llm_observability'),
+    REDIS_URL: z.string().refine(isRedisUrl, 'must be a redis:// or rediss:// URL').optional(),
     API_KEY: secret,
     ADMIN_API_KEY: secret,
     CORS_ORIGINS: z
@@ -142,6 +145,8 @@ export interface Config {
   port: number;
   /** Null means the in-memory store, which only non-production environments may use. */
   mongo: { uri: string; dbName: string } | null;
+  /** Null means that breakers and the rate window belong to this instance alone. */
+  redisUrl: string | null;
   apiKey: string;
   adminApiKey: string;
   corsOrigins: string[];
@@ -167,6 +172,7 @@ export function loadConfig(source: Record<string, string | undefined>): Config {
     nodeEnv: env.NODE_ENV,
     port: env.PORT,
     mongo: env.MONGODB_URI ? { uri: env.MONGODB_URI, dbName: env.MONGODB_DB } : null,
+    redisUrl: env.REDIS_URL ?? null,
     apiKey: env.API_KEY,
     adminApiKey: env.ADMIN_API_KEY,
     corsOrigins: env.CORS_ORIGINS,

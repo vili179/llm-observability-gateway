@@ -28,8 +28,18 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     env:
       MONGODB_URI: mongodb://localhost:27017
+      REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -40,7 +50,7 @@ jobs:
       - run: npm ci
       - name: Type check
         run: npm run typecheck
-      - name: Unit and integration tests (the MongoDB contract tests run because MONGODB_URI is set)
+      - name: Unit and integration tests (the MongoDB and Redis tests run because their URLs are set)
         run: npm test
       - name: Build
         run: npm run build
@@ -101,6 +111,8 @@ jobs:
         run: deploy/smoke.sh http://127.0.0.1:8080
       - name: Failure test
         run: deploy/test/failure-test.sh
+      - name: Shared state test with two backends
+        run: deploy/test/shared-state-test.sh
       - name: Logs
         if: failure()
         run: docker compose logs --tail 100

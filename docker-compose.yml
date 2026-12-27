@@ -20,12 +20,30 @@ services:
       timeout: 5s
       retries: 12
 
+  # Lets several backends share breaker states and one rate limit:
+  #   docker compose up --build --scale backend=2
+  redis:
+    image: redis:8-alpine
+    # Nothing is saved to disk. The state is seconds old at most, and a restart only means that the
+    # backends discover a running outage again.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    # No password, so no "ports" either, as for MongoDB.
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
   backend:
     build: ./backend
     depends_on:
       mongo:
         condition: service_healthy
+      # Only started, not healthy: the backend also works without Redis.
+      redis:
+        condition: service_started
     environment:
+      REDIS_URL: redis://redis:6379
       MONGODB_URI: mongodb://mongo:27017
       MONGODB_DB: ${MONGODB_DB:-llm_observability}
       # No defaults: a well-known key would be worse than a stack that refuses to start.

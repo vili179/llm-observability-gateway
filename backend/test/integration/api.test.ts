@@ -40,7 +40,15 @@ function setup(options: SetupOptions = {}) {
     maxOutputTokens: 256,
   });
   const log = vi.fn();
-  const app = createApp({ service, store, apiKey: API_KEY, adminApiKey: ADMIN_API_KEY, corsOrigins: [ORIGIN], log });
+  const app = createApp({
+    service,
+    store,
+    coordinationStatus: () => 'off',
+    apiKey: API_KEY,
+    adminApiKey: ADMIN_API_KEY,
+    corsOrigins: [ORIGIN],
+    log,
+  });
   return { app, log, queue, store };
 }
 
@@ -314,6 +322,7 @@ describe('GET /api/providers', () => {
         { name: 'a', model: 'a-model', breaker: { state: 'closed', consecutiveFailures: 0, retryInMs: null } },
       ],
       queue: { active: 0, queued: 0, startsInWindow: 0, rejected: 0 },
+      coordination: 'off',
     });
   });
 });

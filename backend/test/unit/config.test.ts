@@ -15,6 +15,7 @@ describe('loadConfig', () => {
       nodeEnv: 'development',
       port: 8888,
       mongo: null,
+      redisUrl: null,
       corsOrigins: [],
       providers: { mode: 'mock', jitterMs: 20, seed: 42 },
       pricesFile: 'config/prices.json',
@@ -85,6 +86,7 @@ describe('loadConfig', () => {
     ['real mode without any provider', { PROVIDER_MODE: 'real' }, 'PROVIDER_MODE'],
     ['a malformed mock provider', { MOCK_PROVIDERS: 'fast:10' }, 'MOCK_PROVIDERS'],
     ['a failure rate above 1', { MOCK_PROVIDERS: 'fast:10:2' }, 'MOCK_PROVIDERS'],
+    ['a Redis address without a scheme', { REDIS_URL: 'redis-host:6379' }, 'REDIS_URL'],
     ['production without a database', { NODE_ENV: 'production' }, 'MONGODB_URI'],
   ])('rejects %s and names the variable', (_label, env, variable) => {
     expect(() => load(env)).toThrow(ConfigError);
@@ -92,7 +94,7 @@ describe('loadConfig', () => {
   });
 
   it('reports every problem at once and never prints a value', () => {
-    const attempt = () => load({ API_KEY: 'leaky-key', PORT: 'leaky-port', GROQ_API_KEY: 'leaky\nkey' });
+    const attempt = () => load({ API_KEY: 'leaky-key', PORT: 'leaky-port', GROQ_API_KEY: 'leaky\nkey', REDIS_URL: 'http://:leaky@host' });
     expect(attempt).toThrow(/API_KEY[\s\S]*PORT|PORT[\s\S]*API_KEY/);
     expect(attempt).not.toThrow(/leaky/);
   });

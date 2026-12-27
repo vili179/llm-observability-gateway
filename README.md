@@ -25,6 +25,8 @@ flowchart LR
   breakers --> gemini[Gemini]
   breakers --> openrouter[OpenRouter]
   service --> mongo[(MongoDB)]
+  breakers -. optional shared state .-> redis[(Redis)]
+  queue -. optional shared rate limit .-> redis
   http -- lists and statistics --> mongo
 ```
 
@@ -57,6 +59,10 @@ sequenceDiagram
 **Providers are tried in a configured order.** The version before the rebuild shuffled them for each request. A fixed order makes it predictable which provider answers and what a request costs. The first provider takes all the traffic while it is healthy. Code: [`llmService.ts`](backend/src/core/llmService.ts).
 
 **An open breaker admits one trial call.** After the cool-down, one request tests the provider and the others skip it. The alternative was to let all waiting requests through. That burst could overload a provider that is just recovering. Code: [`circuitBreaker.ts`](backend/src/core/circuitBreaker.ts).
+
+**Several instances share breaker states and the rate limit through Redis.** Without it, every instance calls a dead provider until its own breaker opens, and each one uses the full rate limit. A [test with two instances](backend/test/integration/redis.test.ts) shows both cases: the second instance makes 3 failing calls without Redis and none with it. Each change of state is a Lua script, because separate reads and writes would let two instances take the only trial call. An instance that dies during its trial loses it after a deadline. Code: [`redisClient.ts`](backend/src/shared/redisClient.ts).
+
+**A Redis outage costs coordination, not answers.** Each instance then uses a breaker of its own and its own rate limit, and `/api/providers` reports `degraded`. The alternative was to refuse requests, which would turn a failure of Redis into a failure of the gateway. While Redis is away, the total rate can reach the limit times the number of instances. A frozen Redis delays one call per second by 250 ms, and the others skip it. Code: [`sharedState.ts`](backend/src/shared/sharedState.ts).
 
 **A failed request returns an error status and is still stored.** The caller gets 502 when every provider failed, or 503 when every breaker is open. The error contains the id of the stored record. The old version [answered 200 and stored nothing](docs/baseline.md), so its error rate could not include these failures. Code: [`app.ts`](backend/src/http/app.ts).
 
@@ -129,6 +135,8 @@ Stop the stack and delete its data:
 docker compose down -v
 ```
 
+To run two backends that share their state, add `--scale backend=2` to the `up` command.
+
 [`docker-compose.yml`](docker-compose.yml) explains how to use real providers. [`backend/.env.example`](backend/.env.example) lists every setting.
 
 ## Tests
@@ -141,15 +149,18 @@ npm ci
 npm test
 ```
 
-The MongoDB tests run only when `MONGODB_URI` is set. They create a temporary database and delete it afterwards. [CI](.github/workflows/ci.yml) runs them against MongoDB 8, and it also runs the frontend tests.
+The MongoDB tests run only when `MONGODB_URI` is set, and the Redis tests only when `REDIS_URL` is set. Both delete the data they create. The Redis tests also pause the server and drop its connections, so point them at a Redis that nothing else uses. [CI](.github/workflows/ci.yml) runs them against MongoDB 8 and Redis 8, and it also runs the frontend tests.
 
 - A [failure test](deploy/test/failure-test.sh) starts the whole Compose stack in CI and breaks it: the first provider fails every call, and then MongoDB stops. Callers must still get answers.
-- One [contract test suite](backend/test/integration/storeContract.ts) runs against both the in-memory store and MongoDB.
+- A [shared state test](deploy/test/shared-state-test.sh) runs two backends in CI, then stops and freezes Redis. Callers must still get answers.
+- One [contract test suite](backend/test/integration/storeContract.ts) runs against both the in-memory store and MongoDB, and [another](backend/test/integration/breakerContract.ts) against the in-memory breaker and the Redis one.
 - The [API tests](backend/test/integration/api.test.ts) check that prompts, answers and provider error messages stay hidden without a key.
 
 ## Known limits
 
-- Breaker state, the queue and the rate window live in one process. A second instance would not share them, and a restart clears them.
+- Without `REDIS_URL`, breaker state and the rate window live in one process, and a restart clears them.
+- The queue always lives in one process. Waiting requests are lost when it dies, priorities apply within one instance, and the dashboard shows the queue of whichever instance answers.
+- A result that arrives while Redis is away is lost for the shared breaker. A trial that ends that way blocks its provider until the deadline, 20 seconds by default.
 - Requests rejected by a full queue get a 503 and are only counted, until the next restart. The error rate in the statistics leaves them out.
 - A client that disconnects does not cancel its request. The provider is still called and the result is stored.
 - The timeout applies to each provider. With three providers and the default of 15 seconds, a request can take 45 seconds plus its time in the queue.

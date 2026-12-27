@@ -58,12 +58,15 @@ export function createApp(deps: AppDeps): Express {
   // The key is checked before the body is parsed, so strangers cannot make us do that work.
   app.post('/api/generate', requireApiKey(apiKey), express.json({ limit: BODY_LIMIT }), async (req, res) => {
     const { record, persisted } = await service.generate(generateBodySchema.parse(req.body));
+    const { requestId } = record;
     if (record.status === 'success') {
       res.json(toGenerateResponse(record, persisted));
     } else if (record.attempts.every((attempt) => attempt.status === 'skipped')) {
-      sendError(res, 503, 'no_provider_available', 'every provider is cooling down after repeated failures');
+      sendError(res, 503, 'no_provider_available', 'every provider is cooling down after repeated failures', {
+        requestId,
+      });
     } else {
-      sendError(res, 502, 'all_providers_failed', 'no provider returned an answer');
+      sendError(res, 502, 'all_providers_failed', 'no provider returned an answer', { requestId });
     }
   });
 

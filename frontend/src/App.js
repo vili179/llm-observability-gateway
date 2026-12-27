@@ -47,6 +47,16 @@ const formatCost = (usd) => (usd == null ? "unknown" : `$${usd.toFixed(6)}`);
 const formatTokens = (tokens) => (tokens == null ? "unknown" : tokens.toLocaleString());
 const formatPercent = (rate) => (rate == null ? "–" : `${(rate * 100).toFixed(1)}%`);
 
+/** A breaker leaves "open" only when a request arrives, so its time left can stay at 0 for a while. */
+function describeBreaker({ state, retryInMs }) {
+  if (state === "closed") return "breaker closed";
+  if (state === "half_open") return "breaker half open · trial running";
+  return `breaker open · ${retryInMs > 0 ? `next try in ${Math.ceil(retryInMs / 1000)} s` : "next request is the trial"}`;
+}
+
+/** The OpenAI dialect and Gemini name the same finish reason differently. */
+const TRUNCATED = new Set(["length", "MAX_TOKENS"]);
+
 function formatBucket(bucketStart, window) {
   const date = new Date(bucketStart);
   const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -139,6 +149,7 @@ export default function App() {
   const [statsWindow, setWindow]    = useState("1h");
   const [stats, setStats]           = useState(null);
   const [requests, setRequests]     = useState([]);
+  const [live, setLive]             = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [prompt, setPrompt]         = useState("");
   const [sending, setSending]       = useState(false);
@@ -160,13 +171,15 @@ export default function App() {
     // A slow answer for an old key or window must not overwrite a newer one.
     const isStale = () => thisLoad !== latestLoad.current;
     try {
-      const [nextStats, page] = await Promise.all([
+      const [nextStats, page, nextLive] = await Promise.all([
         callApi(`/api/stats?window=${statsWindow}`),
         callApi(`/api/requests?limit=${REQUESTS_SHOWN}`, { apiKey }),
+        callApi("/api/providers"),
       ]);
       if (isStale()) return;
       setStats(nextStats);
       setRequests(page.items);
+      setLive(nextLive);
       setLoadError(null);
     } catch (e) {
       if (!isStale()) setLoadError(e.message);
@@ -321,6 +334,26 @@ export default function App() {
         <StatCard C={C} label="Est. Cost" value={totalCost} color={C.green} sub={unknownCost > 0 ? `Unknown for ${unknownCost} of ${total}` : "USD at list price"} />
         <StatCard C={C} label="Failovers" value={totals?.failovers ?? 0} color={C.violet2} sub="Needed a second attempt" />
       </div>
+
+      {live && (
+        <Panel title="Providers in Failover Order" accent={C.cyan} C={C} style={{ marginBottom: 16 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 14 }}>
+            {live.providers.map(({ name, model, breaker }, i) => {
+              const color = { closed: C.green, open: C.red, half_open: C.amber }[breaker.state];
+              return (
+                <div key={name} data-testid="provider-status" style={{ flex: "1 1 220px", padding: "10px 14px", borderRadius: 8, background: C.inputBg, borderLeft: `3px solid ${color}` }}>
+                  <div style={{ fontSize: 13, color: C.text }}>{i + 1}. {name}</div>
+                  <div style={{ fontSize: 10, color: C.textDim, margin: "3px 0 6px" }}>{model}</div>
+                  <div style={{ fontSize: 11, color }}>{describeBreaker(breaker)}</div>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ fontSize: 11, color: C.textDim, marginTop: 12 }}>
+            Queue: <span style={{ color: live.queue.rejected > 0 ? C.red : C.text }}>{live.queue.active} running · {live.queue.queued} waiting · {live.queue.rejected} rejected since start</span>
+          </div>
+        </Panel>
+      )}
 
       {/* Send Prompt */}
       <Panel title="Send Test Prompt" accent={C.amber} C={C} style={{ marginBottom: 16 }}>
@@ -557,7 +590,7 @@ export default function App() {
             <ol style={{ fontSize: 12, margin: "0 0 12px", paddingLeft: 20 }}>
               {selected.attempts.map((a, i) => (
                 <li key={i} style={{ color: a.status === "success" ? C.green : a.status === "skipped" ? C.amber : C.red, marginBottom: 2 }}>
-                  {a.provider} · {a.status}{a.errorType && ` · ${a.errorType}`}{a.httpStatus && ` · HTTP ${a.httpStatus}`} · {formatMs(a.latencyMs)} ms
+                  {a.provider} · {a.status}{a.errorType && ` · ${a.errorType}`}{a.httpStatus && ` · HTTP ${a.httpStatus}`} · {formatMs(a.latencyMs)} ms{TRUNCATED.has(a.finishReason) && " · answer cut off at the token limit"}
                 </li>
               ))}
             </ol>

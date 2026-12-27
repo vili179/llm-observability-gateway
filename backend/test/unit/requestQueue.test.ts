@@ -35,12 +35,12 @@ describe('RequestQueue', () => {
     };
 
     const all = Promise.all(Array.from({ length: 5 }, () => queue.enqueue(task)));
-    expect(queue.stats()).toEqual({ active: 2, queued: 3, startsInWindow: 2 });
+    expect(queue.stats()).toEqual({ active: 2, queued: 3, startsInWindow: 2, rejected: 0 });
     await vi.advanceTimersByTimeAsync(300);
     await all;
 
     expect(peak).toBe(2);
-    expect(queue.stats()).toEqual({ active: 0, queued: 0, startsInWindow: 5 });
+    expect(queue.stats()).toEqual({ active: 0, queued: 0, startsInWindow: 5, rejected: 0 });
   });
 
   it('runs higher priority first and keeps FIFO order within a priority', async () => {
@@ -96,6 +96,7 @@ describe('RequestQueue', () => {
     const overflow = vi.fn(async () => {});
 
     await expect(queue.enqueue(overflow)).rejects.toBeInstanceOf(QueueFullError);
+    expect(queue.stats()).toMatchObject({ queued: 1, rejected: 1 });
 
     await vi.advanceTimersByTimeAsync(100);
     await running;

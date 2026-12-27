@@ -21,15 +21,24 @@ const FAILED_REQUEST = {
   attempts: [{ provider: 'groq', model: 'm', status: 'error', errorType: 'server_error', httpStatus: 503, latencyMs: 1234 }],
 };
 
+const PROVIDERS = {
+  providers: [
+    { name: 'groq', model: 'groq-model', breaker: { state: 'open', consecutiveFailures: 3, retryInMs: 12_300 } },
+    { name: 'gemini', model: 'gemini-model', breaker: { state: 'closed', consecutiveFailures: 0, retryInMs: null } },
+  ],
+  queue: { active: 2, queued: 7, startsInWindow: 9, rejected: 4 },
+};
+
 const response = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 
 /** Behaves like the API: prompts are included only when the right key is sent. */
-function mockApi({ generate = () => response({}), stats = () => response(STATS) } = {}) {
+function mockApi({ generate = () => response({}), stats = () => response(STATS), providers = () => response(PROVIDERS), requests = [FAILED_REQUEST] } = {}) {
   global.fetch = jest.fn(async (url, options = {}) => {
     if (url.startsWith('/api/stats')) return stats();
+    if (url === '/api/providers') return providers();
     if (url.startsWith('/api/requests')) {
       const authorized = options.headers?.['x-api-key'] === 'the-key';
-      return response({ items: [{ ...FAILED_REQUEST, ...(authorized && { prompt: 'my prompt' }) }], nextCursor: null });
+      return response({ items: requests.map((r) => ({ ...r, ...(authorized && { prompt: 'my prompt' }) })), nextCursor: null });
     }
     if (url === '/api/generate') return generate();
     throw new Error(`unexpected request to ${url}`);
@@ -60,6 +69,36 @@ test('shows a failed request and the error rate reported by the server', async (
   expect(screen.getByText('2 of 8 failed')).toBeInTheDocument();
   expect(await screen.findByText('failed')).toBeInTheDocument();
   expect(callsTo('/api/stats')).toHaveLength(1);
+});
+
+test('shows the breaker of each provider in failover order, and the queue', async () => {
+  mockApi();
+  render(<App />);
+
+  const rows = await screen.findAllByTestId('provider-status');
+  expect(rows.map((row) => row.textContent)).toEqual([
+    expect.stringMatching(/1.*groq.*breaker open.*next try in 13 s/),
+    expect.stringMatching(/2.*gemini.*breaker closed/),
+  ]);
+  expect(screen.getByText('2 running · 7 waiting · 4 rejected since start')).toBeInTheDocument();
+});
+
+test('says that an open breaker waits for a request once its cool-down is over', async () => {
+  const [groq] = PROVIDERS.providers;
+  const waiting = { ...groq, breaker: { ...groq.breaker, retryInMs: 0 } };
+  mockApi({ providers: () => response({ ...PROVIDERS, providers: [waiting] }) });
+  render(<App />);
+
+  expect(await screen.findByTestId('provider-status')).toHaveTextContent('next request is the trial');
+});
+
+test('marks an answer that was cut off at the token limit', async () => {
+  const attempt = { provider: 'groq', model: 'm', status: 'success', errorType: null, httpStatus: 200, latencyMs: 9, finishReason: 'length' };
+  mockApi({ requests: [{ ...FAILED_REQUEST, status: 'success', finalProvider: 'groq', attempts: [attempt] }] });
+  render(<App />);
+
+  userEvent.click(await screen.findByText('success'));
+  expect(screen.getByText(/answer cut off at the token limit/)).toBeInTheDocument();
 });
 
 test('shows unknown cost as unknown and the total as a lower bound', async () => {

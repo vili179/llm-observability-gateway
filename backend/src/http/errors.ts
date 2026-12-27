@@ -9,8 +9,14 @@ export type Log = (message: string, err: unknown) => void;
 const QUEUE_FULL_RETRY_SECONDS = 5;
 
 /** The only place that writes an error body, so every error has the same shape. */
-export function sendError(res: Response, status: number, code: string, message: string): void {
-  res.status(status).json({ error: { code, message } });
+export function sendError(
+  res: Response,
+  status: number,
+  code: string,
+  message: string,
+  details: { requestId?: string } = {},
+): void {
+  res.status(status).json({ error: { code, message, ...details } });
 }
 
 /** Maps thrown errors to responses. Anything unrecognised is logged and hidden from the caller. */

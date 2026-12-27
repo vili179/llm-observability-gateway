@@ -54,7 +54,7 @@ sequenceDiagram
 
 **An open breaker admits one trial call.** After the cool-down, one request tests the provider and the others skip it. The alternative was to let all waiting requests through. That burst could overload a provider that is just recovering. Code: [`circuitBreaker.ts`](backend/src/core/circuitBreaker.ts).
 
-**A failed request returns an error status and is still stored.** The caller gets 502 when every provider failed, or 503 when every breaker is open. The old version [answered 200 and stored nothing](docs/baseline.md), so its error rate could not include these failures. Code: [`app.ts`](backend/src/http/app.ts).
+**A failed request returns an error status and is still stored.** The caller gets 502 when every provider failed, or 503 when every breaker is open. The error contains the id of the stored record. The old version [answered 200 and stored nothing](docs/baseline.md), so its error rate could not include these failures. Code: [`app.ts`](backend/src/http/app.ts).
 
 **The answer survives a failed database write.** The response then carries `persisted: false`, and the server logs the error. Returning a 500 would discard an answer that the provider has already generated. The gateway waits at most 2 seconds for the write, because a frozen database would otherwise delay every answer. The cost is a missing record in the statistics. Code: [`llmService.ts`](backend/src/core/llmService.ts).
 
@@ -145,7 +145,7 @@ The MongoDB tests run only when `MONGODB_URI` is set. They create a temporary da
 ## Known limits
 
 - Breaker state, the queue and the rate window live in one process. A second instance would not share them, and a restart clears them.
-- Requests rejected by a full queue get a 503 but are not recorded. The error rate in the statistics leaves them out.
+- Requests rejected by a full queue get a 503 and are only counted, until the next restart. The error rate in the statistics leaves them out.
 - A client that disconnects does not cancel its request. The provider is still called and the result is stored.
 - The timeout applies to each provider. With three providers and the default of 15 seconds, a request can take 45 seconds plus its time in the queue.
 - Statistics and request metadata are public to anyone who can reach the API.

@@ -22,6 +22,17 @@ export interface RequestQueueOptions {
   now?: () => number;
 }
 
+export interface QueueStats {
+  active: number;
+  queued: number;
+  startsInWindow: number;
+  /**
+   * Refused because the queue was full, since the process started. Only counted: storing a record
+   * for each one would add database writes at the moment the gateway is overloaded.
+   */
+  rejected: number;
+}
+
 interface QueueEntry {
   priority: number;
   enqueuedAt: number;
@@ -49,6 +60,7 @@ export class RequestQueue {
   /** Start times still inside the window, oldest first. */
   readonly #starts: number[] = [];
   #active = 0;
+  #rejected = 0;
   #timer: NodeJS.Timeout | null = null;
   #stopped = false;
 
@@ -68,6 +80,7 @@ export class RequestQueue {
     // Capacity may have freed up before the timer fired. Earlier tasks get it first.
     this.#drain();
     if (!this.#hasCapacity() && this.#waiting.length >= this.#maxQueued) {
+      this.#rejected += 1;
       return Promise.reject(new QueueFullError());
     }
 
@@ -99,9 +112,14 @@ export class RequestQueue {
     }
   }
 
-  stats(): { active: number; queued: number; startsInWindow: number } {
+  stats(): QueueStats {
     this.#dropExpiredStarts();
-    return { active: this.#active, queued: this.#waiting.length, startsInWindow: this.#starts.length };
+    return {
+      active: this.#active,
+      queued: this.#waiting.length,
+      startsInWindow: this.#starts.length,
+      rejected: this.#rejected,
+    };
   }
 
   /** The only place tasks start. Called whenever a task arrives, a task ends or the window moves. */

@@ -152,7 +152,12 @@ describe('POST /api/generate', () => {
 
     const res = await generate(app);
     expect(res.status).toBe(502);
-    expect(res.body).toEqual(errorBody('all_providers_failed'));
+    expect(res.body).toMatchObject(errorBody('all_providers_failed'));
+
+    // The id leads from the error the caller saw to the stored attempts.
+    const list = await request(app).get('/api/requests');
+    expect(list.body.items[0].requestId).toBe(res.body.error.requestId);
+    expect(list.body.items[0].attempts).toHaveLength(2);
 
     const stats = await request(app).get('/api/stats');
     expect(stats.body.totals).toMatchObject({ requests: 1, failed: 1, errorRate: 1, requestsWithUnknownTokens: 1 });
@@ -165,7 +170,8 @@ describe('POST /api/generate', () => {
 
     const res = await generate(app);
     expect(res.status).toBe(503);
-    expect(res.body).toEqual(errorBody('no_provider_available'));
+    expect(res.body).toMatchObject(errorBody('no_provider_available'));
+    expect(res.body.error.requestId).toEqual(expect.any(String));
     expect(provider.calls).toBe(1);
   });
 
@@ -180,6 +186,8 @@ describe('POST /api/generate', () => {
     expect(res.status).toBe(503);
     expect(res.body).toEqual(errorBody('queue_full'));
     expect(res.headers['retry-after']).toBe('5');
+    const { body } = await request(app).get('/api/providers');
+    expect(body.queue).toMatchObject({ rejected: 1 });
     expect((await first).status).toBe(502);
   });
 
@@ -303,7 +311,7 @@ describe('GET /api/providers', () => {
       providers: [
         { name: 'a', model: 'a-model', breaker: { state: 'closed', consecutiveFailures: 0, retryInMs: null } },
       ],
-      queue: { active: 0, queued: 0, startsInWindow: 0 },
+      queue: { active: 0, queued: 0, startsInWindow: 0, rejected: 0 },
     });
   });
 });

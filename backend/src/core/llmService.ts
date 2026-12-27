@@ -6,7 +6,7 @@ import { CircuitBreaker } from './circuitBreaker.ts';
 import type { BreakerSnapshot } from './circuitBreaker.ts';
 import { costUsd, priceKey } from './pricing.ts';
 import type { PriceTable } from './pricing.ts';
-import type { RequestQueue } from './requestQueue.ts';
+import type { QueueStats, RequestQueue } from './requestQueue.ts';
 
 /** A write normally takes milliseconds. A frozen database would otherwise hold every answer back. */
 const STORE_TIMEOUT_MS = 2_000;
@@ -114,7 +114,7 @@ export class LlmService {
     }));
   }
 
-  queueStats(): ReturnType<RequestQueue['stats']> {
+  queueStats(): QueueStats {
     return this.#deps.queue.stats();
   }
 

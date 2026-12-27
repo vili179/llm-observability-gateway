@@ -69,6 +69,7 @@ describe('OpenAiCompatibleProvider', () => {
       text: 'hello',
       model: 'test-model',
       usage: { inputTokens: 5, outputTokens: 2 },
+      finishReason: 'stop',
     });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe('https://llm.test/v1/chat/completions');
@@ -95,6 +96,14 @@ describe('OpenAiCompatibleProvider', () => {
   it('reports usage as null when the provider omits it', async () => {
     const { fetchImpl } = fakeFetch(chatBody('hello'));
     await expect(create(fetchImpl).generate('hi', options())).resolves.toMatchObject({ usage: null });
+  });
+
+  it('keeps the finish reason, so that a truncated answer can be recognised', async () => {
+    const { fetchImpl } = fakeFetch({ choices: [{ message: { content: 'half an ans' }, finish_reason: 'length' }] });
+    await expect(create(fetchImpl).generate('hi', options())).resolves.toMatchObject({
+      text: 'half an ans',
+      finishReason: 'length',
+    });
   });
 
   it('classifies HTTP 429 as rate_limited and keeps the status', async () => {
@@ -259,6 +268,7 @@ describe('GeminiProvider', () => {
       text: 'pong',
       model: 'test-model',
       usage: { inputTokens: 7, outputTokens: 1 },
+      finishReason: 'STOP',
     });
   });
 

@@ -190,6 +190,7 @@ export class LlmService {
       inputTokens: null,
       outputTokens: null,
       costUsd: null,
+      finishReason: null,
     };
 
     const permit = breaker.acquire();
@@ -210,7 +211,7 @@ export class LlmService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.#deps.attemptTimeoutMs);
     try {
-      const { text, usage } = await provider.generate(prompt, {
+      const { text, usage, finishReason } = await provider.generate(prompt, {
         signal: controller.signal,
         maxOutputTokens: this.#deps.maxOutputTokens,
       });
@@ -226,6 +227,7 @@ export class LlmService {
           inputTokens: usage?.inputTokens ?? null,
           outputTokens: usage?.outputTokens ?? null,
           costUsd: costUsd(usage, this.#deps.prices[priceKey(provider.name, provider.model)]),
+          finishReason,
         },
         text,
       };

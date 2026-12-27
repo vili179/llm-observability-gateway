@@ -27,6 +27,8 @@ export interface ProviderResult {
   text: string;
   model: string;
   usage: TokenUsage | null;
+  /** Why the model stopped, in the provider's own words: "length" and "MAX_TOKENS" mean truncated. */
+  finishReason: string | null;
 }
 
 export interface GenerateOptions {
@@ -54,6 +56,8 @@ export interface Attempt {
   inputTokens: number | null;
   outputTokens: number | null;
   costUsd: number | null;
+  /** See ProviderResult. Null without an answer, and missing from records older than this field. */
+  finishReason: string | null;
 }
 
 /** One document per request, successful or not. */

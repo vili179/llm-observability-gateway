@@ -68,8 +68,8 @@ describe('LlmService failover', () => {
     expect(record).toMatchObject({ status: 'success', finalProvider: 'c', attemptCount: 3 });
     expect(record.attempts).toMatchObject([
       { provider: 'a', status: 'error', errorType: 'server_error', httpStatus: 503 },
-      { provider: 'b', status: 'error', errorType: 'bad_request', httpStatus: 400 },
-      { provider: 'c', status: 'success', errorType: null, httpStatus: 200 },
+      { provider: 'b', status: 'error', errorType: 'bad_request', httpStatus: 400, finishReason: null },
+      { provider: 'c', status: 'success', errorType: null, httpStatus: 200, finishReason: 'stop' },
     ]);
   });
 
@@ -117,7 +117,7 @@ describe('LlmService failover', () => {
         if (prompt === 'down') throw serverError();
         if (prompt === 'slow') await new Promise<void>((resolve) => (answerSlowCall = resolve));
         if (prompt === 'trial') await new Promise((resolve) => setTimeout(resolve, 1_000));
-        return { text: 'done', model: 'a-model', usage: null };
+        return { text: 'done', model: 'a-model', usage: null, finishReason: null };
       },
     };
     // The cool-down is shorter than the timeout, so the slow call outlives it.
@@ -229,7 +229,7 @@ describe('LlmService persistence', () => {
       generate: async () => {
         await new Promise((resolve) => setTimeout(resolve, 250));
         vi.setSystemTime(Date.now() - 60_000);
-        return { text: 'done', model: 'a-model', usage: null };
+        return { text: 'done', model: 'a-model', usage: null, finishReason: null };
       },
     };
 
@@ -248,7 +248,7 @@ describe('LlmService persistence', () => {
       model: 'a-model',
       generate: async (prompt) => {
         await new Promise((resolve) => setTimeout(resolve, delays[prompt]));
-        return { text: 'done', model: 'a-model', usage: null };
+        return { text: 'done', model: 'a-model', usage: null, finishReason: null };
       },
     };
     const service = createService([provider], { queue: createQueue(1) });

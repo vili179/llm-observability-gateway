@@ -36,6 +36,7 @@ export class ScriptedProvider implements Provider {
       text: `answer from ${this.name}`,
       model: this.model,
       usage: { inputTokens: 10, outputTokens: 20 },
+      finishReason: 'stop',
     };
   }
 }
@@ -59,6 +60,7 @@ export function attempt(overrides: Partial<Attempt> = {}): Attempt {
     inputTokens: 10,
     outputTokens: 20,
     costUsd: 0.5,
+    finishReason: 'stop',
     ...overrides,
   };
 }

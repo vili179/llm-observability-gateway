@@ -109,6 +109,11 @@ export class GeminiProvider implements Provider {
       });
     }
 
-    return { text, model: this.model, usage: toTokenUsage(usageMetadata) };
+    return {
+      text,
+      model: this.model,
+      usage: toTokenUsage(usageMetadata),
+      finishReason: candidate?.finishReason ?? null,
+    };
   }
 }

@@ -57,6 +57,7 @@ export class MockProvider implements Provider {
         inputTokens: Math.ceil(prompt.length / CHARS_PER_TOKEN),
         outputTokens: Math.ceil(text.length / CHARS_PER_TOKEN),
       },
+      finishReason: 'stop',
     };
   }
 }

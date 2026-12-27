@@ -113,6 +113,6 @@ export class OpenAiCompatibleProvider implements Provider {
       });
     }
 
-    return { text, model: this.model, usage: toTokenUsage(usage) };
+    return { text, model: this.model, usage: toTokenUsage(usage), finishReason: choice?.finish_reason ?? null };
   }
 }

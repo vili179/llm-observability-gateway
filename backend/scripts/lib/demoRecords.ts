@@ -38,6 +38,7 @@ function demoRecord(number: number, createdAt: Date, random: () => number): Requ
       outputTokens: failed ? null : Math.round(30 + random() * 200),
       // A mock has no price, and an invented one could be mistaken for a measurement.
       costUsd: null,
+      finishReason: failed ? null : 'stop',
     });
     startedAt += latencyMs;
     if (!failed) break;

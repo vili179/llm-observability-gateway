@@ -26,6 +26,7 @@ describe('MockProvider', () => {
       text: 'mock answer from m',
       model: 'mock-model',
       usage: { inputTokens: 2, outputTokens: 5 },
+      finishReason: 'stop',
     });
   });
 

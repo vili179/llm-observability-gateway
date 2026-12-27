@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ProviderError } from '../errors.ts';
+import { ProviderError, classifyHttpStatus } from '../errors.ts';
 import type { GenerateOptions, Provider, ProviderResult, TokenUsage } from '../types.ts';
 import { postJson } from './httpJson.ts';
 import type { FetchLike } from './httpJson.ts';
@@ -30,14 +30,20 @@ export interface OpenAiCompatibleConfig {
   fetchImpl?: FetchLike;
 }
 
+const upstreamErrorSchema = z.object({
+  code: z.union([z.number(), z.string()]).nullish(),
+  message: z.string().nullish(),
+});
+
 // Only the fields we read. A stricter schema would break on harmless provider changes.
 const chatResponseSchema = z.object({
-  error: z.object({ message: z.string().nullish() }).nullish(),
+  error: upstreamErrorSchema.nullish(),
   choices: z
     .array(
       z.object({
         message: z.object({ content: z.string().nullish() }).nullish(),
         finish_reason: z.string().nullish(),
+        error: upstreamErrorSchema.nullish(),
       }),
     )
     .nullish(),
@@ -46,6 +52,16 @@ const chatResponseSchema = z.object({
 
 /** With one of these, an empty answer comes from the prompt or our token limit, not from an outage. */
 const PROMPT_FINISH_REASONS: ReadonlySet<string> = new Set(['length', 'content_filter']);
+
+/** OpenRouter puts the upstream's HTTP status in `code`. Other dialects may put a word there. */
+function toUpstreamError({ code, message }: z.infer<typeof upstreamErrorSchema>): ProviderError {
+  const status = Number(code);
+  const isHttpError = Number.isInteger(status) && status >= 400 && status <= 599;
+  const detail = message ?? 'error object in a 200 body';
+  return isHttpError
+    ? new ProviderError(classifyHttpStatus(status), `upstream error ${status}: ${detail}`, 200)
+    : new ProviderError('invalid_response', detail, 200);
+}
 
 /** Adapter for any API that speaks the OpenAI chat completions dialect, e.g. Groq and OpenRouter. */
 export class OpenAiCompatibleProvider implements Provider {
@@ -82,11 +98,12 @@ export class OpenAiCompatibleProvider implements Provider {
 
     const { choices, error, usage } = parsed.data;
     // A gateway can answer 200 and still report an upstream failure in the body.
-    if (error) {
-      throw new ProviderError('invalid_response', error.message ?? 'error object in a 200 body', 200);
-    }
+    if (error) throw toUpstreamError(error);
 
     const choice = choices?.[0];
+    // The upstream failed half way. Half an answer must not pass for a whole one.
+    if (choice?.error || choice?.finish_reason === 'error') throw toUpstreamError(choice.error ?? {});
+
     const text = choice?.message?.content ?? '';
     // finish_reason explains the gap: "length" means reasoning used up the whole token budget.
     const reason = choice?.finish_reason ?? 'unknown';

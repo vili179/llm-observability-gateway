@@ -115,6 +115,41 @@ describe('OpenAiCompatibleProvider', () => {
   });
 
   it.each([
+    [429, 'rate_limited'],
+    [400, 'bad_request'],
+    [502, 'server_error'],
+    ['429', 'rate_limited'],
+    ['rate_limit_exceeded', 'invalid_response'],
+    [0, 'invalid_response'],
+  ])('classifies an error with code %s inside a 200 body as %s', async (code, type) => {
+    const { fetchImpl } = fakeFetch({ error: { code, message: 'from upstream' } });
+    await expect(create(fetchImpl).generate('hi', options())).rejects.toMatchObject({
+      type,
+      message: expect.stringContaining('from upstream'),
+      // What the HTTP response really said.
+      httpStatus: 200,
+    });
+  });
+
+  it('rejects a partial answer that ended in an upstream error', async () => {
+    const { fetchImpl } = fakeFetch({
+      choices: [
+        { message: { content: 'half an ans' }, finish_reason: 'error', error: { code: 502, message: 'upstream lost' } },
+      ],
+    });
+    await expect(create(fetchImpl).generate('hi', options())).rejects.toMatchObject({
+      type: 'server_error',
+      message: expect.stringContaining('upstream lost'),
+      httpStatus: 200,
+    });
+  });
+
+  it('rejects a partial answer whose finish reason is error, without any detail', async () => {
+    const { fetchImpl } = fakeFetch({ choices: [{ message: { content: 'half' }, finish_reason: 'error' }] });
+    await expect(create(fetchImpl).generate('hi', options())).rejects.toMatchObject({ type: 'invalid_response' });
+  });
+
+  it.each([
     ['empty', ''],
     ['whitespace-only', ' \n\t'],
     ['null', null],

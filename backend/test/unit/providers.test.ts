@@ -151,14 +151,28 @@ describe('OpenAiCompatibleProvider', () => {
     await expect(pending).rejects.toMatchObject({ type: 'timeout', httpStatus: null });
   });
 
-  it('classifies a rejected fetch as network', async () => {
+  it('classifies a rejected fetch as network and names the cause', async () => {
     const fetchImpl: FetchLike = async () => {
-      throw new TypeError('fetch failed');
+      throw new TypeError('fetch failed', { cause: Object.assign(new Error('reset'), { code: 'ECONNRESET' }) });
     };
     await expect(create(fetchImpl).generate('hi', options())).rejects.toMatchObject({
       type: 'network',
+      message: 'request failed (ECONNRESET)',
       httpStatus: null,
     });
+  });
+
+  it('never repeats the key when fetch rejects the header that holds it', async () => {
+    // The real fetch quotes an invalid header value in its error. It fails before any network access.
+    const provider = new OpenAiCompatibleProvider({
+      name: 'groq',
+      baseUrl: 'https://llm.test/v1',
+      apiKey: 'secret\nkey',
+      model: 'test-model',
+    });
+    const error = await provider.generate('hi', options()).catch((err: unknown) => err);
+    expect(error).toMatchObject({ type: 'network' });
+    expect(String(error)).not.toContain('secret');
   });
 });
 

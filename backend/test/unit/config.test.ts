@@ -62,6 +62,11 @@ describe('loadConfig', () => {
     });
   });
 
+  it('drops whitespace around a provider key, which a copied secret often has', () => {
+    const { providers } = load({ PROVIDER_MODE: 'real', GROQ_API_KEY: ' groq-key\n', GROQ_MODEL: 'groq-model' });
+    expect(providers).toMatchObject({ enabled: [{ name: 'groq', apiKey: 'groq-key' }] });
+  });
+
   it.each([
     ['a missing API key', { API_KEY: '' }, 'API_KEY'],
     ['a short API key', { API_KEY: 'short' }, 'API_KEY'],
@@ -72,6 +77,8 @@ describe('loadConfig', () => {
     ['an origin with a path', { CORS_ORIGINS: 'http://localhost:3000/' }, 'CORS_ORIGINS'],
     ['a wildcard origin', { CORS_ORIGINS: '*' }, 'CORS_ORIGINS'],
     ['a provider key without a model', { GROQ_API_KEY: 'groq-key' }, 'GROQ_MODEL'],
+    ['a line break inside a provider key', { GEMINI_API_KEY: 'gem\nini', GEMINI_MODEL: 'm' }, 'GEMINI_API_KEY'],
+    ['a non-ASCII provider key', { GROQ_API_KEY: 'groq\u2013key', GROQ_MODEL: 'm' }, 'GROQ_API_KEY'],
     ['an unknown provider name', { PROVIDER_ORDER: 'groq,typo' }, 'PROVIDER_ORDER'],
     ['a repeated provider name', { PROVIDER_ORDER: 'groq,groq' }, 'PROVIDER_ORDER'],
     ['real mode without any provider', { PROVIDER_MODE: 'real' }, 'PROVIDER_MODE'],
@@ -84,7 +91,7 @@ describe('loadConfig', () => {
   });
 
   it('reports every problem at once and never prints a value', () => {
-    const attempt = () => load({ API_KEY: 'leaky-key', PORT: 'leaky-port' });
+    const attempt = () => load({ API_KEY: 'leaky-key', PORT: 'leaky-port', GROQ_API_KEY: 'leaky\nkey' });
     expect(attempt).toThrow(/API_KEY[\s\S]*PORT|PORT[\s\S]*API_KEY/);
     expect(attempt).not.toThrow(/leaky/);
   });

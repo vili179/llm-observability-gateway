@@ -21,6 +21,16 @@ const secret = z
   .min(16, 'must have at least 16 characters')
   .refine((value) => !value.startsWith('replace-with'), 'is still the placeholder from .env.example');
 
+/**
+ * A provider key is sent as an HTTP header, which cannot hold a line break or non-ASCII text.
+ * Checked here because fetch would fail on every call, with an error that quotes the key.
+ */
+const providerKey = z
+  .string()
+  .trim()
+  .regex(/^[\x21-\x7e]+$/, 'must be printable ASCII without spaces or line breaks')
+  .optional();
+
 const isOrigin = (value: string) => URL.canParse(value) && new URL(value).origin === value;
 
 const mockProviderSchema = z
@@ -54,11 +64,11 @@ const envSchema = z
       .transform(splitList)
       .pipe(z.array(z.enum(REAL_PROVIDERS)).min(1))
       .refine((names) => new Set(names).size === names.length, 'must not repeat a provider'),
-    GROQ_API_KEY: z.string().optional(),
+    GROQ_API_KEY: providerKey,
     GROQ_MODEL: z.string().optional(),
-    GEMINI_API_KEY: z.string().optional(),
+    GEMINI_API_KEY: providerKey,
     GEMINI_MODEL: z.string().optional(),
-    OPENROUTER_API_KEY: z.string().optional(),
+    OPENROUTER_API_KEY: providerKey,
     OPENROUTER_MODEL: z.string().optional(),
 
     MOCK_PROVIDERS: z

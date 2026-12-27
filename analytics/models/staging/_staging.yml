@@ -1,0 +1,52 @@
+version: 2
+
+models:
+  - name: stg_requests
+    description: One row per benchmark request.
+    columns:
+      - name: request_id
+        data_tests: [unique, not_null]
+      - name: run_id
+        data_tests: [not_null]
+      - name: prompt_id
+        data_tests: [not_null]
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [success, failed]
+
+  - name: stg_attempts
+    description: One row per provider attempt.
+    columns:
+      - name: attempt_id
+        data_tests: [unique, not_null]
+      - name: request_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_requests')
+                field: request_id
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [success, error, skipped]
+      - name: error_type
+        description: Null when the attempt succeeded. The values come from ErrorType in backend/src/types.ts.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - timeout
+                  - rate_limited
+                  - auth
+                  - not_found
+                  - bad_request
+                  - server_error
+                  - network
+                  - invalid_response
+                  - breaker_open

@@ -1,0 +1,23 @@
+name: llm_obs
+version: "1.0.0"
+profile: llm_obs
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+
+models:
+  llm_obs:
+    # Views cost nothing to rebuild. Marts are tables, because dashboards read them repeatedly.
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table
+
+seeds:
+  llm_obs:
+    list_prices:
+      +column_types:
+        input_usd_per_mtok: float64
+        output_usd_per_mtok: float64
+        checked_on: date

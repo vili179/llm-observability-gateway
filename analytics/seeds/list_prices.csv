@@ -1,0 +1,4 @@
+provider,model,input_usd_per_mtok,output_usd_per_mtok,checked_on,source_url
+gemini,gemini-3.5-flash-lite,0.3,2.5,2026-12-26,https://ai.google.dev/gemini-api/docs/pricing
+groq,openai/gpt-oss-20b,0.17,0.36,2026-12-26,https://console.groq.com/docs/models
+openrouter,nvidia/nemotron-3.5-lightning:free,0.025,0.1,2026-12-26,https://openrouter.ai/nvidia/nemotron-3.5-lightning

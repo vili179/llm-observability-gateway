@@ -18,6 +18,7 @@
     "loadtest": "node --env-file-if-exists=.env scripts/loadtest.ts",
     "loadtest:suite": "node scripts/loadtest-suite.ts",
     "export:benchmark": "node --env-file=.env scripts/export-benchmark.ts",
+    "seeds:generate": "node scripts/generate-seeds.ts",
     "seed:demo": "node --env-file=.env scripts/seed-demo.ts"
   },
   "dependencies": {

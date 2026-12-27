@@ -1,0 +1,11 @@
+# Holds no secret: oauth uses the credentials of the local gcloud login.
+llm_obs:
+  target: dev
+  outputs:
+    dev:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('GCP_PROJECT') }}"
+      dataset: llm_obs
+      location: US
+      threads: 4

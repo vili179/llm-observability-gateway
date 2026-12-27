@@ -1,0 +1,8 @@
+version: 2
+
+sources:
+  - name: llm_obs_raw
+    description: Loaded with `bq load` from the export of the backend. See analytics/README.md.
+    tables:
+      - name: benchmark_requests
+        description: One row per benchmark request, with its provider attempts as a repeated record.

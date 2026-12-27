@@ -1,0 +1,25 @@
+version: 2
+
+seeds:
+  - name: prompts
+    description: Category of each benchmark prompt. Generated from backend/benchmark/prompts.json.
+    columns:
+      - name: prompt_id
+        data_tests: [unique, not_null]
+      - name: category
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [factual, summarize, classify, extract, reason]
+
+  - name: list_prices
+    description: >
+      Paid list prices in USD per million tokens. Generated from backend/config/prices.json.
+      A duplicate provider and model would duplicate attempts, which the unique test on
+      fct_attempts.attempt_id catches.
+    columns:
+      - name: provider
+        data_tests: [not_null]
+      - name: model
+        data_tests: [not_null]

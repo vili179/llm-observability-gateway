@@ -1,0 +1,50 @@
+version: 2
+
+models:
+  - name: fct_attempts
+    description: One row per provider attempt, with the context of its request.
+    columns:
+      - name: attempt_id
+        data_tests: [unique, not_null]
+      - name: request_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_requests')
+                field: request_id
+      - name: prompt_category
+        description: Null would mean that the prompts seed is out of date.
+        data_tests: [not_null]
+      - name: is_provider_error
+        description: Any failed call except a rate limit, including requests that the provider rejected as invalid.
+      - name: list_cost_usd
+        description: Tokens times today's list price. An estimate, not a billed amount.
+      - name: recorded_cost_usd
+        description: The same estimate, computed by the backend when the call was made.
+
+  - name: provider_summary
+    description: >
+      One row per provider and model, over called attempts only. Each provider ran a different
+      model, so the rows do not rank the providers.
+    columns:
+      - name: provider
+        data_tests: [not_null]
+      - name: model
+        data_tests: [not_null]
+      - name: judged_attempts
+        description: Successes plus provider errors. The error rate and its interval use this count.
+      - name: days_sampled
+        description: Number of distinct run ids. The benchmark uses one run id per day.
+      - name: p95_latency_ms
+        description: >
+          Approximate, from approx_quantiles over successful calls. It can differ slightly from the
+          nearest-rank value that the backend prints.
+      - name: list_cost_usd_per_1000_requests
+        description: Mean list cost of the calls with a known cost, times 1,000.
+      - name: error_rate
+        description: Provider errors per judged attempt. Null when every call was rate limited.
+      - name: error_rate_low
+        description: Lower bound of the 95% Wilson interval.
+      - name: error_rate_high
+        description: Upper bound of the 95% Wilson interval.

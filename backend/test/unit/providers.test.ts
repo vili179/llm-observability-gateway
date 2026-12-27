@@ -207,6 +207,17 @@ describe('OpenAiCompatibleProvider', () => {
     });
   });
 
+  it('classifies a connection lost while reading the body as network', async () => {
+    const lost = new TypeError('terminated', { cause: Object.assign(new Error('closed'), { code: 'UND_ERR_SOCKET' }) });
+    const fetchImpl: FetchLike = async () =>
+      new Response(new ReadableStream({ start: (controller) => controller.error(lost) }));
+    await expect(create(fetchImpl).generate('hi', options())).rejects.toMatchObject({
+      type: 'network',
+      message: 'connection lost while reading the body (UND_ERR_SOCKET)',
+      httpStatus: 200,
+    });
+  });
+
   it('never repeats the key when fetch rejects the header that holds it', async () => {
     // The real fetch quotes an invalid header value in its error. It fails before any network access.
     const provider = new OpenAiCompatibleProvider({

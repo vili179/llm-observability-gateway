@@ -3,13 +3,13 @@ import { ProviderError, classifyHttpStatus } from '../errors.ts';
 export type FetchLike = typeof fetch;
 
 /**
- * Only the error code, e.g. ECONNRESET. The message is stored with the request, and fetch quotes an
- * invalid header value in its own message, which here would be the API key.
+ * Adds only the error code, e.g. ECONNRESET. The error's own message is left out: it would be stored
+ * with the request, and fetch quotes an invalid header value there, which here is the API key.
  */
-function describeNetworkError(err: unknown): string {
+function describeNetworkError(what: string, err: unknown): string {
   const cause = err instanceof Error ? err.cause : undefined;
   const code = cause instanceof Error && 'code' in cause ? cause.code : undefined;
-  return typeof code === 'string' ? `request failed (${code})` : 'request failed';
+  return typeof code === 'string' ? `${what} (${code})` : what;
 }
 
 /**
@@ -34,7 +34,7 @@ export async function postJson(
     });
   } catch (err) {
     if (signal.aborted) throw new ProviderError('timeout', 'attempt timed out and was cancelled');
-    throw new ProviderError('network', describeNetworkError(err));
+    throw new ProviderError('network', describeNetworkError('request failed', err));
   }
 
   if (!res.ok) {
@@ -45,8 +45,12 @@ export async function postJson(
 
   try {
     return await res.json();
-  } catch {
+  } catch (err) {
     if (signal.aborted) throw new ProviderError('timeout', 'attempt timed out while reading the body');
+    // json() throws a SyntaxError only for a body that arrived whole and could not be parsed.
+    if (!(err instanceof SyntaxError)) {
+      throw new ProviderError('network', describeNetworkError('connection lost while reading the body', err), res.status);
+    }
     throw new ProviderError('invalid_response', 'body was not valid JSON', res.status);
   }
 }

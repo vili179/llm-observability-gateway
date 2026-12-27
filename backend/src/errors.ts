@@ -2,7 +2,7 @@ import type { ErrorType } from './types.ts';
 
 export class ProviderError extends Error {
   readonly type: ErrorType;
-  /** Null when no HTTP response arrived, e.g. a timeout or a DNS failure. */
+  /** Null when no response headers arrived, e.g. a timeout or a DNS failure. */
   readonly httpStatus: number | null;
   /** The provider worked, but blocked this prompt or used up the token limit on it. */
   readonly causedByPrompt: boolean;

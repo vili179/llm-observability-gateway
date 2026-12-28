@@ -67,8 +67,9 @@ test('shows a failed request and the error rate reported by the server', async (
   render(<App />);
 
   expect(await screen.findByText('25.0%')).toBeInTheDocument();
-  expect(screen.getByText('2 of 8 failed')).toBeInTheDocument();
+  expect(screen.getByText('2 of 8 requests')).toBeInTheDocument();
   expect(await screen.findByText('failed')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '2 of 8 requests failed' })).toBeInTheDocument();
   expect(callsTo('/api/stats')).toHaveLength(1);
 });
 
@@ -124,7 +125,7 @@ test('does not add up a total when every cost is unknown', async () => {
   mockApi({ stats: () => response({ ...STATS, totals }) });
   render(<App />);
 
-  expect(await screen.findByText('Unknown for 8 of 8')).toBeInTheDocument();
+  expect(await screen.findByText('No list price for these models')).toBeInTheDocument();
   expect(screen.queryByText(/\$0\.0/)).not.toBeInTheDocument();
 });
 
@@ -237,4 +238,59 @@ test('stops polling while the tab is hidden and refreshes on return', async () =
 
   await setHidden(false);
   expect(callsTo('/api/stats')).toHaveLength(2);
+});
+
+test('does not claim that there are no requests before the first answer', async () => {
+  let answer;
+  mockApi({ requests: [], stats: () => new Promise((resolve) => { answer = () => resolve(response({ ...STATS, totals: { ...STATS.totals, requests: 0, failed: 0 }, providers: [], timeline: [] })); }) });
+  render(<App />);
+
+  expect(screen.getAllByText('Loading…')).not.toHaveLength(0);
+  expect(screen.queryByText(/no requests/i)).not.toBeInTheDocument();
+  expect(screen.queryByText('0')).not.toBeInTheDocument();
+
+  await act(async () => answer());
+  expect(await screen.findByText(/No requests yet/)).toBeInTheDocument();
+  expect(screen.getAllByText('No requests in the last 1h.')).not.toHaveLength(0);
+});
+
+test('does not claim that there are no requests when the API is unreachable', async () => {
+  mockApi({ requests: [], stats: () => response(null, 502) });
+  render(<App />);
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Trying again every 10 seconds');
+  expect(screen.getAllByText('Not available until the API answers.')).not.toHaveLength(0);
+  expect(screen.queryByText(/no requests/i)).not.toBeInTheDocument();
+});
+
+test('says what to do when the key is refused', async () => {
+  mockApi({ generate: () => response({ error: { code: 'unauthorized', message: 'a valid x-api-key header is required' } }, 401) });
+  render(<App />);
+  await screen.findByText('25.0%');
+
+  userEvent.type(screen.getByLabelText('Prompt'), 'hello');
+  userEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Check the API key');
+});
+
+test('opens the details of a request from the keyboard', async () => {
+  mockApi();
+  render(<App />);
+
+  const button = await screen.findByRole('button', { name: /details of the request/i });
+  button.focus();
+  userEvent.keyboard('{enter}');
+
+  expect(button).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByText('Request details')).toBeInTheDocument();
+});
+
+test('keeps the numbers of a provider that is no longer configured', async () => {
+  mockApi({ providers: () => response({ ...PROVIDERS, providers: [] }) });
+  render(<App />);
+
+  const [row] = await screen.findAllByTestId('provider-status');
+  expect(row).toHaveTextContent('not in use now');
+  expect(row).toHaveTextContent(/\d+ of \d+/);
 });

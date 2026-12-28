@@ -1,6 +1,6 @@
 # Baseline, 2026-12-26
 
-Raw output of the old server at tag baseline-2026-12, with no provider keys set.
+Raw output of the old server at commit [`f61a522`](https://github.com/vili179/llm-observability-gateway/tree/f61a5224df49a88958cbca3d8d2ce91d2f785e84), with no provider keys set.
 
 1. Generate, every provider unavailable: {"response":"All providers failed: []","latency":0,"status":"error","errors":[]} HTTP 200
 2. History right after that failure: [] HTTP 200

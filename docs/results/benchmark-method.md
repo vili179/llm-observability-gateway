@@ -50,7 +50,7 @@ npm run benchmark -- --summary
 ## What it cannot show
 
 - **Which provider is faster in general.** Each provider runs a different model, so provider and model effects cannot be separated.
-- **Paid-tier performance.** The Groq and OpenRouter calls use free tiers, which may be throttled or given lower priority. The tier of the Gemini project was [not verified].
+- **Paid-tier performance.** The Groq and OpenRouter calls use free tiers, which may be throttled or given lower priority. The tier of the Gemini project was not checked.
 - **Other places or times.** All calls come from one laptop (Apple M2, 8 GB, macOS) on one network in the US Central time zone, once a day for three days. Latency includes that network.
 - **Reliable tail latency.** With at most 35 calls per provider and day, p95 rests on the two slowest calls of a day.
 - **Answer quality.** Answers are stored but not graded. "ok" means that the provider returned text.

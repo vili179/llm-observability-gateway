@@ -93,7 +93,7 @@ All providers here are mocks with injected failures, so this measures the gatewa
 To compute these tables again from the committed raw files, run this from `backend/` after `npm ci`:
 
 ```bash
-npm run loadtest:suite -- --report-only
+npm run -s loadtest:suite -- --report-only
 ```
 
 Sources: [results and method](docs/results/loadtest.md), [raw files](docs/results/loadtest/), [script](backend/scripts/loadtest-suite.ts).
@@ -123,6 +123,8 @@ Sources: [results](docs/results/benchmark.md), [method](docs/results/benchmark-m
 You need Docker with Compose. The default setup uses mock providers, so it needs no provider key.
 
 ```bash
+git clone https://github.com/vili179/llm-observability-gateway.git
+cd llm-observability-gateway
 export API_KEY=$(openssl rand -hex 24) ADMIN_API_KEY=$(openssl rand -hex 24)
 docker compose up --build -d --wait
 ```
@@ -135,16 +137,6 @@ curl -s http://localhost:8080/api/generate \
   -d '{"prompt": "Hello"}'
 ```
 
-When a request fails, the status and the error code say what to do:
-
-| Status and code | What happened | What to do |
-|---|---|---|
-| 400 `invalid_request` | The body is malformed or a field is wrong | Fix the field that the message names |
-| 401 `unauthorized` | The `x-api-key` header is missing or wrong | Send the value of `API_KEY` |
-| 502 `all_providers_failed` | Every provider was tried or skipped, and none answered | Find the returned `requestId` in `GET /api/requests` to see each provider's error |
-| 503 `no_provider_available` | Every breaker is open | Wait until a breaker allows a trial call, 30 seconds by default |
-| 503 `queue_full` | Too many requests are waiting | Wait for the seconds given in `Retry-After` |
-
 Then open <http://localhost:8080>. Without a key, the dashboard shows metadata but no prompts or answers. Enter the value of `API_KEY` there to see them and to send prompts.
 
 Stop the stack and delete its data:
@@ -152,6 +144,16 @@ Stop the stack and delete its data:
 ```bash
 docker compose down -v
 ```
+
+When a request fails, the status and the error code say what to do:
+
+| Status and code | What happened | What to do |
+|---|---|---|
+| 400 `invalid_request` | The body is malformed or a field is wrong | Fix the field that the message names |
+| 401 `unauthorized` | The `x-api-key` header is missing or wrong | Send the value of `API_KEY` |
+| 502 `all_providers_failed` | Every provider was tried or skipped, and none answered | Send the key with `GET /api/requests` and find the returned `requestId` to see each provider's error |
+| 503 `no_provider_available` | Every breaker is open | Wait until a breaker allows a trial call, 30 seconds by default |
+| 503 `queue_full` | Too many requests are waiting | Wait for the seconds given in `Retry-After` |
 
 To see traces and metrics in Grafana, start the stack with a local collector and open <http://localhost:3001/d/llm-gateway>:
 
@@ -220,6 +222,6 @@ The MongoDB tests run only when `MONGODB_URI` is set, and the Redis tests only w
 
 - **October 2025**: first version, a take-home project with Gemini only.
 - **February 2026**: more providers, a queue and circuit breakers.
-- **December 2026**: rebuilt in TypeScript with tests. The tag `baseline-2026-12` holds the code before the rebuild.
+- **December 2026**: rebuilt in TypeScript with tests. The code before the rebuild is at [`f61a522`](https://github.com/vili179/llm-observability-gateway/tree/f61a5224df49a88958cbca3d8d2ce91d2f785e84).
 
 The rebuild was written with AI assistance.

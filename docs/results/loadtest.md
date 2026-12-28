@@ -2,7 +2,7 @@
 
 **This measures our own code path with mock providers and injected failures. It is not real traffic, and it says nothing about real providers.**
 
-Three rounds of four scenarios ran on 2026-12-28, at commit `123e619`. Every request asks the gateway for one answer. The scenarios differ only in how often the first provider fails and in what the gateway does about it.
+Three rounds of four scenarios ran on 2026-12-28, at commit `0973d43`. Every request asks the gateway for one answer. The scenarios differ only in how often the first provider fails and in what the gateway does about it.
 
 | Scenario | Providers | Circuit breaker |
 |---|---|---|

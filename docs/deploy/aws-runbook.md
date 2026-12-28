@@ -50,7 +50,7 @@ Prices for US East (Ohio), without tax, checked on 2026-12-26.
 - **A 3-hour demo costs about 0.07 USD**, calculated from this table and not measured.
 - Images in ECR cost 0.10 USD per GB-month ([ECR](https://aws.amazon.com/ecr/pricing/)) until teardown. The two images take about 0.1 GB, which is about 0.01 USD per month.
 - Logs should stay inside the free 5 GB ([CloudWatch](https://aws.amazon.com/cloudwatch/pricing/)). Standard parameters and Run Command on EC2 have no extra charge ([Systems Manager](https://aws.amazon.com/systems-manager/pricing/)).
-- AWS advertises a [free trial for t4g.small](https://aws.amazon.com/ec2/instance-types/t4/) until 2027-12-31. The estimate does not count on it.
+- AWS lists t4g.small as [eligible for the Free Tier](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html), and it also advertises a [free trial for t4g.small](https://aws.amazon.com/ec2/instance-types/t4/) until 2027-12-31. The estimate does not count on either.
 
 ## Steps
 
@@ -102,7 +102,11 @@ EC2, ECR, CloudFormation, Systems Manager, CloudWatch Logs, IAM and Budgets are 
 
    `deploy.sh` then creates the image repositories and the keys, creates the stack, sets up the instance, seeds 300 synthetic requests and runs the smoke test.
 7. Open the printed address. Copy the API key with the printed command, which does not show it.
-8. Capture the evidence below.
+8. Record the evidence below. This writes most of it to a file and masks the account number and the addresses:
+
+   ```bash
+   deploy/evidence.sh > ~/llm-obs-evidence.txt
+   ```
 9. Delete everything on the same day, and type the stack name when asked:
 
    ```bash
@@ -113,9 +117,7 @@ EC2, ECR, CloudFormation, Systems Manager, CloudWatch Logs, IAM and Budgets are 
 
 - [ ] The output of `deploy.sh`, including the smoke test
 - [ ] The dashboard in the browser, with the address visible
-- [ ] The stack's resources in CloudFormation
-- [ ] The log streams in `/llm-obs/demo`
-- [ ] The two budgets
+- [ ] `~/llm-obs-evidence.txt`: the stack, the instance, the log streams and the two budgets
 - [ ] The output of `teardown.sh`
 - [ ] The bill two days later
 

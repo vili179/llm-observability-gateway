@@ -10,12 +10,15 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # Columns are listed one by one, so that a column added to a mart later is not published by accident.
-fct_attempts="run_id, prompt_id, prompt_category, requested_at, provider, model, status, error_type,
+# The labels are built here, because Tableau would need the same calculated field in both files.
+pair="concat(provider, ' / ', model) as pair"
+fct_attempts="$pair, run_id, prompt_id, prompt_category, requested_at, provider, model, status, error_type,
   http_status, latency_ms, input_tokens, output_tokens, was_called, is_success, is_rate_limited,
   is_provider_error, list_cost_usd"
-provider_summary="provider, model, attempts, successes, rate_limited, provider_errors, judged_attempts,
+provider_summary="$pair, provider, model, attempts, successes, rate_limited, provider_errors, judged_attempts,
   days_sampled, prompts_sampled, p50_latency_ms, p95_latency_ms, avg_input_tokens, avg_output_tokens,
-  list_cost_usd_per_1000_requests, error_rate, error_rate_low, error_rate_high"
+  list_cost_usd_per_1000_requests, error_rate, error_rate_low, error_rate_high,
+  format('%d of %d', provider_errors, judged_attempts) as failed_calls"
 
 query() {
   # Without --max_rows, bq silently returns the first 100 rows only.

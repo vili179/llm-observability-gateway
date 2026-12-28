@@ -1,7 +1,7 @@
 {
   "kind": "LOAD TEST (mock providers, injected failures)",
   "label": "A: baseline",
-  "finishedAt": "2026-12-26T22:21:38.418Z",
+  "finishedAt": "2026-12-28T17:56:55.005Z",
   "providers": [
     "mock-a",
     "mock-b",
@@ -20,18 +20,18 @@
     "BREAKER_FAILURE_THRESHOLD": "3",
     "MOCK_SEED": "200"
   },
-  "requests": 18549,
-  "requestsPerSecond": 308.8,
+  "requests": 18462,
+  "requestsPerSecond": 307.4,
   "successRate": 1,
   "byHttpStatus": {
-    "200": 18549
+    "200": 18462
   },
   "usedFailover": 0,
   "breakerSkipped": 0,
   "notPersisted": 0,
   "latencyMs": {
-    "p50": 62.9,
-    "p95": 75.3,
-    "p99": 131.6
+    "p50": 64.7,
+    "p95": 75,
+    "p99": 86.4
   }
 }

@@ -1,7 +1,7 @@
 {
   "kind": "LOAD TEST (mock providers, injected failures)",
   "label": "C: failover on, breaker off",
-  "finishedAt": "2026-12-26T22:23:40.057Z",
+  "finishedAt": "2026-12-28T17:58:56.628Z",
   "providers": [
     "mock-a",
     "mock-b",
@@ -20,18 +20,18 @@
     "BREAKER_FAILURE_THRESHOLD": "1000000000",
     "MOCK_SEED": "200"
   },
-  "requests": 14941,
-  "requestsPerSecond": 248.5,
+  "requests": 14461,
+  "requestsPerSecond": 240.6,
   "successRate": 1,
   "byHttpStatus": {
-    "200": 14941
+    "200": 14461
   },
-  "usedFailover": 4398,
+  "usedFailover": 4254,
   "breakerSkipped": 0,
   "notPersisted": 0,
   "latencyMs": {
-    "p50": 66.7,
-    "p95": 131.3,
-    "p99": 138.6
+    "p50": 69,
+    "p95": 134.5,
+    "p99": 142.4
   }
 }

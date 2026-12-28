@@ -2,7 +2,7 @@
 
 This dbt project models the benchmark records in BigQuery.
 
-**Status, 2026-12-26:** the project has run on BigQuery with the first of three benchmark days. All 31 data tests passed. Counts, error rates, latency percentiles and average tokens in `provider_summary` match the [summary that the backend prints](../docs/results/benchmark.md).
+**Status, 2026-12-28:** the project has run on BigQuery with all three benchmark days, 315 records. All 31 data tests passed. Counts, error rates, latency percentiles and average tokens in `provider_summary` match the [summary that the backend prints](../docs/results/benchmark.md).
 
 ## Data flow
 

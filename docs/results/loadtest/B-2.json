@@ -1,7 +1,7 @@
 {
   "kind": "LOAD TEST (mock providers, injected failures)",
   "label": "B: one flaky provider, no failover",
-  "finishedAt": "2026-12-26T22:22:39.098Z",
+  "finishedAt": "2026-12-28T17:57:55.794Z",
   "providers": [
     "mock-a"
   ],
@@ -18,19 +18,19 @@
     "BREAKER_FAILURE_THRESHOLD": "1000000000",
     "MOCK_SEED": "200"
   },
-  "requests": 18914,
-  "requestsPerSecond": 314.9,
-  "successRate": 0.7043,
+  "requests": 18212,
+  "requestsPerSecond": 303.2,
+  "successRate": 0.7045,
   "byHttpStatus": {
-    "200": 13322,
-    "502": 5592
+    "200": 12831,
+    "502": 5381
   },
   "usedFailover": 0,
   "breakerSkipped": 0,
   "notPersisted": 0,
   "latencyMs": {
-    "p50": 62.6,
-    "p95": 72.7,
-    "p99": 87.7
+    "p50": 64.8,
+    "p95": 77.1,
+    "p99": 115.8
   }
 }

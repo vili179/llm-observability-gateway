@@ -4,7 +4,7 @@ An application that depends on one LLM provider fails whenever that provider fai
 
 [Run it with mock providers](#run-it), no API key from a provider needed.
 
-In a [load test with mock providers](docs/results/loadtest.md), where the first was set to fail 30% of its calls and the backups never to fail, failover raised the success rate from **70.0% to 100.0%** and added **58.9 ms** at p95 with the circuit breaker off. In a [benchmark of three real providers](docs/results/benchmark.md), 104 of 105 calls returned text (partial result, day 1 of 3).
+In a [load test with mock providers](docs/results/loadtest.md), where the first was set to fail 30% of its calls and the backups never to fail, failover raised the success rate from **70.0% to 100.0%** and added **60.1 ms** at p95 with the circuit breaker off. In a [benchmark of three real providers](docs/results/benchmark.md), 305 of 315 calls over three days returned text.
 
 The gateway stores one record per finished request, with every provider attempt, its latency and its error. A React dashboard reads these records and refreshes every 10 seconds.
 
@@ -61,7 +61,7 @@ sequenceDiagram
 
 After three failures in a row, the circuit breaker stops calling a provider for 30 seconds. That removes the wait for calls that are likely to fail, but it also gives up calls that would have worked.
 
-In the load test, the first provider still answered 70% of its calls. With the breaker on, about 99% of requests skipped it. The 58.9 ms that failover added at p95 disappeared, and the backups carried almost all the traffic.
+In the load test, the first provider still answered 70% of its calls. With the breaker on, about 99% of requests skipped it. The 60.1 ms that failover added at p95 shrank to 0.9 ms, and the backups carried almost all the traffic.
 
 The default favors speed, because an answer from the second provider is as useful to the caller as one from the first. If the backups were much more expensive or close to their rate limits, a higher `BREAKER_FAILURE_THRESHOLD` would be the better choice. Numbers: [`loadtest.md`](docs/results/loadtest.md). Code: [`circuitBreaker.ts`](backend/src/core/circuitBreaker.ts).
 
@@ -75,19 +75,19 @@ The default favors speed, because an answer from the second provider is as usefu
 
 ## Results
 
-### Load test: failover answered every request, and the breaker removed its delay
+### Load test: failover answered every request, and the breaker removed almost all of its delay
 
 All providers here are mocks with injected failures, so this measures the gateway and not a provider. Each value is the median of three rounds of 60 seconds with 20 workers.
 
 | Scenario | Success rate | p95 latency |
 |---|--:|--:|
-| A: three healthy providers | 100.0% | 72.8 ms |
-| B: one provider that fails 30% of calls, no failover | 70.0% | 72.2 ms |
-| C: failover on, breaker off | 100.0% | 131.7 ms |
-| D: failover on, breaker on | 100.0% | 71.7 ms |
+| A: three healthy providers | 100.0% | 74.7 ms |
+| B: one provider that fails 30% of calls, no failover | 70.0% | 74.7 ms |
+| C: failover on, breaker off | 100.0% | 134.8 ms |
+| D: failover on, breaker on | 100.0% | 75.6 ms |
 
-- Failover added 58.9 ms to p95 (C minus A), because the failed call has to finish first.
-- With the breaker on, the difference from A was smaller than the variation between rounds.
+- Failover added 60.1 ms to p95 (C minus A), because the failed call has to finish first.
+- With the breaker on, p95 was 0.9 ms above A. The three rounds of A differ by as much.
 - A failed mock call takes about 60 ms. A real timeout takes up to 15 seconds, so failover from it costs far more.
 
 To compute these tables again from the committed raw files, run this from `backend/` after `npm ci`:
@@ -98,20 +98,23 @@ npm run loadtest:suite -- --report-only
 
 Sources: [results and method](docs/results/loadtest.md), [raw files](docs/results/loadtest/), [script](backend/scripts/loadtest-suite.ts).
 
-### Benchmark: real providers, partial result
+### Benchmark: real providers answered 305 of 315 calls
 
-This is day 1 of 3. The same 35 prompts went to each provider on 2026-12-26.
+The same 35 prompts went to each provider on each of three days, 2026-12-26 to 2026-12-28.
 
 | Provider | Model | Calls | Answered | p50 latency | p95 latency |
 |---|---|--:|--:|--:|--:|
-| Groq | `openai/gpt-oss-20b` | 35 | 35 | 385 ms | 790 ms |
-| Gemini | `gemini-3.5-flash-lite` | 35 | 35 | 664 ms | 3151 ms |
-| OpenRouter | `nvidia/nemotron-3.5-lightning:free` | 35 | 34 | 4891 ms | 10413 ms |
+| Groq | `openai/gpt-oss-20b` | 105 | 105 | 397 ms | 790 ms |
+| Gemini | `gemini-3.5-flash-lite` | 105 | 102 | 767 ms | 3829 ms |
+| OpenRouter | `nvidia/nemotron-3.5-lightning:free` | 105 | 98 | 5118 ms | 12376 ms |
 
-- Each provider ran a different model, so the table does not rank the providers.
+- Each provider ran a different model, so the data cannot separate the provider from the model. The table does not rank the providers.
 - "Answered" means that the provider returned text. Answer quality was not scored.
-- The one failure used all 1024 output tokens before it gave an answer.
+- Five of the ten failures were timeouts after 15 seconds, four were 502 or 503 responses, and one answer used all its output tokens before it said anything. No call was rate-limited.
+- One extraction prompt failed on OpenRouter on all three days.
 - Latency covers answered calls only.
+
+To compute the table again from the [committed records](analytics/data/benchmark_requests.ndjson), run the [Spark job](analytics/spark/README.md). It needs Java but no database and no cloud account.
 
 Sources: [results](docs/results/benchmark.md), [method](docs/results/benchmark-method.md), [script](backend/scripts/benchmark.ts).
 

@@ -27,7 +27,6 @@ The benchmark sends the same 35 short prompts to three providers on three days: 
 - After two rate limits in a row, a provider gets no more calls in that run. Its remaining prompts are missing from the sample, so `n` can be below 35.
 - A run can be interrupted. The same command continues it and skips every prompt and provider pair that is already stored. Only a call in progress at that moment is sent again.
 - Test calls made while choosing the settings are not part of the results.
-
 - The provider code was not changed between the three days. Fixes found in review were applied after the last run.
 
 ## Daily command

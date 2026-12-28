@@ -31,9 +31,11 @@ GCP_PROJECT=<your-project-id> python3 spark/compare_with_dbt.py
 
 The percentile rule differs because `approx_quantiles` in BigQuery is approximate, and `percentile_disc` in Spark is exact.
 
-**Result on 2026-12-26**, with the first of three benchmark days: all three providers match, and the percentiles are equal.
+**Result on 2026-12-28**, with all three benchmark days: all three providers match, and the percentiles are equal.
 
 ## Where it shuffles
+
+The row counts are from the run on 2026-12-26, with 105 attempts.
 
 Read from the plan that `--explain` prints after the run. A shuffle moves rows between tasks, so that rows with the same key meet.
 

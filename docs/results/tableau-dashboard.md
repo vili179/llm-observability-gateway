@@ -1,6 +1,6 @@
 # Tableau dashboard build sheet
 
-**Status: not built yet.** The dashboard needs all three benchmark days. The steps follow Tableau's documentation as of 2026-12-26. They have not been tried in Tableau Public, and the points marked "not confirmed" may look different there.
+**Status: not built yet.** The data is complete. The steps follow Tableau's documentation as of 2026-12-26. They have not been tried in Tableau Public, and the points marked "not confirmed" may look different there.
 
 **Question:** Which provider and model pair balanced latency, reliability and cost best in this sample?
 
@@ -80,13 +80,13 @@ Overlapping bars do not prove that two pairs are equally reliable. Whatever the 
 
 ## 5. Check the numbers
 
-Compare the views with `exports/provider_summary.csv` before publishing. With the first day only, the correct values are:
+Compare the views with `exports/provider_summary.csv` before publishing. The correct values are:
 
 | Pair | Dots in view 1 | Failed | 95% interval | p50 | List cost per 1,000 |
 | --- | --- | --- | --- | --- | --- |
-| groq / openai/gpt-oss-20b | 35 | 0 of 35 | 0% to 9.9% | 385 ms | 0.049 USD |
-| gemini / gemini-3.5-flash-lite | 35 | 0 of 35 | 0% to 9.9% | 664 ms | 0.032 USD |
-| openrouter / nvidia/nemotron-3.5-lightning:free | 34 | 1 of 35 | 0.5% to 14.5% | 4,891 ms | 0.034 USD |
+| groq / openai/gpt-oss-20b | 105 | 0 of 105 | 0% to 3.5% | 397 ms | 0.050 USD |
+| gemini / gemini-3.5-flash-lite | 102 | 3 of 105 | 1.0% to 8.1% | 767 ms | 0.033 USD |
+| openrouter / nvidia/nemotron-3.5-lightning:free | 98 | 7 of 105 | 3.3% to 13.1% | 5,118 ms | 0.034 USD |
 
 The median line in view 1 can differ slightly from `p50_latency_ms`. BigQuery returns one of the measured values, and other tools average the two middle ones when the count is even.
 
@@ -95,16 +95,22 @@ The median line in view 1 can differ slightly from `p50_latency_ms`. BigQuery re
 1. Click **New Dashboard** and set a fixed size, for example 1,200 by 900.
 2. Put view 1 across the top with its category filter. Put views 2 and 3 side by side below it.
 3. Use the same color for a pair in all three views.
-4. Add a text object with the caption. Fill in every bracket from the final data:
+4. Add a text object with the caption:
 
-> [n] calls between [first date] and [last date]: [n per pair] per pair, with the same 35 prompts each day. Pairs: [provider / model], [provider / model], [provider / model]. All calls used free tiers and came from one location, one at a time. Latency covers successful calls only. Rate-limited calls ([n]) are not counted as errors. Costs are estimates at list prices from [date], not billed amounts. Answer quality was not measured. Each provider ran a different model, so this compares pairs, not providers.
+> 315 calls between 2026-12-26 and 2026-12-28: 105 per pair, with the same 35 prompts each day, from one laptop and one at a time. Latency covers successful calls only. No call was rate-limited. Costs are estimates at list prices from 2026-12-26, not billed amounts. Groq and OpenRouter calls used free tiers. Each provider ran a different model, so this compares pairs, not providers.
 
-5. Write the title. Name the trade-off, and claim only a difference that the views show. Name pairs, not providers, because each provider ran a different model.
+5. Set the titles. Name pairs, not providers, because each provider ran a different model.
+
+   | Place | Title |
+   | --- | --- |
+   | Dashboard | The fastest pair in this sample had no failures but the highest list cost |
+   | View 1 | Typical answers took 0.4 s on Groq, 0.8 s on Gemini and 5.1 s on OpenRouter |
+   | View 2 | Failures ranged from 0 to 7 of 105 calls |
+   | View 3 | Halving the median latency from 767 to 397 ms raised the list cost by half |
 
 ## 7. Before publishing
 
 - [ ] The data covers all three days, and `Days Sampled` is 3 for each pair.
 - [ ] Every number matches the CSV files.
-- [ ] The caption has no bracket left.
 - [ ] Nothing on the dashboard says "best provider" without "in this sample".
 - [ ] The public profile shows only what you want strangers to see.

@@ -6,6 +6,5 @@ logs/
 spark/output/
 airflow/.home/
 
-# Remove these lines when all three benchmark days are in: the exports are then committed once.
-data/benchmark_requests.ndjson
+# Built from the committed data by scripts/export_tableau.sh.
 exports/

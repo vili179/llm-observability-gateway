@@ -67,11 +67,9 @@ The default favors speed, because an answer from the second provider is as usefu
 
 ## A failure that looked like success
 
-**Found.** Before the rebuild, the old server was started without provider keys and got one prompt. It [answered HTTP 200](docs/baseline.md) with the text "All providers failed" and stored nothing. Its error rate could not include the requests that failed completely.
+Before the rebuild, the server [answered HTTP 200](docs/baseline.md) with the text "All providers failed" and stored nothing, so its error rate left out every request that failed completely.
 
-**Fixed.** The caller now gets 502 when every provider failed, or 503 when every breaker is open. Both failures are stored, and the error contains the id of the record. Code: [`app.ts`](backend/src/http/app.ts).
-
-**Kept fixed.** An [API test](backend/test/integration/api.test.ts) makes every provider fail, then checks both the 502 and the error rate. CI runs it on every push.
+The caller now gets a 502, or a 503 when every breaker is open, and the failure is stored under the id in the response. An [API test](backend/test/integration/api.test.ts) makes every provider fail and checks both the status and the error rate.
 
 ## Results
 
@@ -145,15 +143,7 @@ Stop the stack and delete its data:
 docker compose down -v
 ```
 
-When a request fails, the status and the error code say what to do:
-
-| Status and code | What happened | What to do |
-|---|---|---|
-| 400 `invalid_request` | The body is malformed or a field is wrong | Fix the field that the message names |
-| 401 `unauthorized` | The `x-api-key` header is missing or wrong | Send the value of `API_KEY` |
-| 502 `all_providers_failed` | Every provider was tried or skipped, and none answered | Send the key with `GET /api/requests` and find the returned `requestId` to see each provider's error |
-| 503 `no_provider_available` | Every breaker is open | Wait until a breaker allows a trial call, 30 seconds by default |
-| 503 `queue_full` | Too many requests are waiting | Wait for the seconds given in `Retry-After` |
+[`docs/errors.md`](docs/errors.md) lists the error codes and what to do about each.
 
 To see traces and metrics in Grafana, start the stack with a local collector and open <http://localhost:3001/d/llm-gateway>:
 
@@ -161,7 +151,7 @@ To see traces and metrics in Grafana, start the stack with a local collector and
 docker compose -f docker-compose.yml -f compose.observability.yaml up --build -d --wait
 ```
 
-To run two backends that share their state, add `--scale backend=2` to the `up` command. To run them in a local Kubernetes cluster, see [the Kubernetes notes](docs/deploy/kubernetes.md).
+To run two backends that share their state, add `--scale backend=2` to the `up` command. To run them in a local Kubernetes cluster, see [the Kubernetes notes](docs/deploy/kubernetes.md). To run a demo on one EC2 instance, with scripts that create and delete everything, see the [AWS runbook](docs/deploy/aws-runbook.md).
 
 [`docker-compose.yml`](docker-compose.yml) explains how to use real providers. [`backend/.env.example`](backend/.env.example) lists every setting.
 

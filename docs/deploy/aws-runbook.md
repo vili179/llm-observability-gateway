@@ -1,12 +1,6 @@
 # AWS demo runbook
 
-**Status: nothing is deployed yet.** The scripts passed the local checks listed at the end. Nothing below has been measured on AWS.
-
-Done on AWS so far, on 2026-12-26:
-
-- The account owner signed in with `aws login`. The account is on the Free plan and had no budget.
-- `budget.sh` created the budget `llm-obs-zero-spend`. AWS returned it with one email subscriber, an alert above 0.01 USD of actual usage, and credits left out.
-- The budget `llm-obs-monthly-10-usd` does not exist yet. `deploy.sh` refuses to run without it.
+**Deployed once, on 2026-12-28, at commit `11096e8`, and deleted the same evening.** The first run of `deploy.sh` took 9 minutes and all six smoke tests passed. The instance ran for 2 hours and 22 minutes. `teardown.sh` took 90 seconds, and a separate check found nothing left except the two budgets.
 
 This is a demo that lives for a few hours: one instance, mock providers and synthetic data. It is not a production setup. There is no TLS, no backup and no second instance.
 
@@ -47,7 +41,7 @@ Prices for US East (Ohio), without tax, checked on 2026-12-26.
 | 16 GB gp3 disk | 0.08 USD per GB-month | 0.0018 USD | [EBS](https://aws.amazon.com/ebs/pricing/) |
 | **Total while it runs** | | **0.0236 USD** | |
 
-- **A 3-hour demo costs about 0.07 USD**, calculated from this table and not measured.
+- **A 3-hour demo costs about 0.07 USD**, calculated from this table. The billed amount has not been checked yet.
 - Images in ECR cost 0.10 USD per GB-month ([ECR](https://aws.amazon.com/ecr/pricing/)) until teardown. The two images take about 0.1 GB, which is about 0.01 USD per month.
 - Logs should stay inside the free 5 GB ([CloudWatch](https://aws.amazon.com/cloudwatch/pricing/)). Standard parameters and Run Command on EC2 have no extra charge ([Systems Manager](https://aws.amazon.com/systems-manager/pricing/)).
 - AWS lists t4g.small as [eligible for the Free Tier](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html), and it also advertises a [free trial for t4g.small](https://aws.amazon.com/ec2/instance-types/t4/) until 2027-12-31. The estimate does not count on either.
@@ -148,4 +142,4 @@ Run `teardown.sh` also when the instance has already terminated itself: the imag
 | Compose file, images, seed and smoke test | `deploy/test/local-stack.sh` |
 | Template and scripts | `cfn-lint deploy/stack.yaml` and `shellcheck -x -P deploy deploy/*.sh deploy/*/*.sh` |
 
-Only AWS can show that the role's permissions are sufficient, that the instance registers with Systems Manager, that logs arrive in CloudWatch, that the stack fits on a t4g.small, that the timer terminates the instance and what the demo really costs.
+The deployment confirmed the rest: the role's permissions, the registration with Systems Manager, the logs in CloudWatch and the fit on a t4g.small. The shutdown timer has not been seen to fire, because the teardown came first.

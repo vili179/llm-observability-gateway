@@ -26,7 +26,7 @@ export function listPricesCsv(pricesJson: string): string {
 
 function toCsv(header: string[], rows: (string | number)[][]): string {
   const lines = [header, ...rows].map((cells) => cells.map(String));
-  // Quoting is left out on purpose. Failing is safer than writing a file that parses differently.
+  // No quoting support on purpose. Better to fail than to write a file that parses differently.
   if (lines.flat().some((cell) => /[",\n\r]/.test(cell))) throw new Error('a seed value would need CSV quoting');
   return lines.map((cells) => `${cells.join(',')}\n`).join('');
 }

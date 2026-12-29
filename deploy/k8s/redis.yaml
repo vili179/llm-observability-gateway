@@ -1,11 +1,11 @@
-# A Deployment without a volume: the state is worthless after about a minute. After a restart, the
-# backends discover a running outage again.
+# No volume: this state is stale after about a minute. After a restart, the backends notice a
+# running outage again on their own.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: redis
 spec:
-  # Two would be two separate states, which is the problem that Redis solves here.
+  # Must stay at 1. Two replicas would each keep their own state.
   replicas: 1
   strategy:
     type: Recreate

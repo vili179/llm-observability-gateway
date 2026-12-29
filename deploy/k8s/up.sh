@@ -17,7 +17,7 @@ kind load docker-image --name "$CLUSTER" "$image"
 
 k apply -f deploy/k8s/namespace.yaml
 if ! k get secret backend-keys >/dev/null 2>&1; then
-  # Through stdin, because arguments are visible to every process on this machine.
+  # Via stdin: args show up in ps.
   k create secret generic backend-keys --from-env-file=/dev/stdin <<EOF
 API_KEY=$(openssl rand -hex 24)
 ADMIN_API_KEY=$(openssl rand -hex 24)

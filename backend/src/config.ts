@@ -61,7 +61,7 @@ const envSchema = z
       .transform(splitList)
       .pipe(z.array(z.string().refine(isOrigin, 'must be an origin such as https://app.example.com, without a path'))),
 
-    // No default, so production cannot serve mock answers by accident.
+    // No default, so prod can't serve mock answers by accident.
     PROVIDER_MODE: z.enum(['real', 'mock']),
     PROVIDER_ORDER: z
       .string()

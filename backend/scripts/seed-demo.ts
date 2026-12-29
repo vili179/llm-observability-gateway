@@ -9,12 +9,12 @@ const DAY_MS = 24 * 60 * 60 * 1_000;
 
 const { mongo, providers } = loadConfig(process.env);
 if (!mongo) throw new Error('MONGODB_URI is required');
-// Synthetic records must never end up in a database that also collects real provider calls.
+// Never mix synthetic records into a DB that collects real provider calls.
 if (providers.mode !== 'mock') throw new Error('refusing to seed: PROVIDER_MODE is not mock');
 
 const { store, close } = await connectMongoStore(mongo);
 try {
-  // Any record at all: the statistics cover every source, so seeding would distort existing data.
+  // Any record counts: stats cover every source, so seeding would skew them.
   const { items } = await store.list({ limit: 1 });
   if (items.length > 0) {
     console.log('the database is not empty, nothing was seeded');

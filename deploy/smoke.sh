@@ -20,7 +20,7 @@ check() {
   fi
 }
 
-# The header goes through stdin, because arguments are visible to every process on this machine.
+# Header via stdin: args show up in ps.
 with_key() {
   local name=$1 expected=$2
   shift 2

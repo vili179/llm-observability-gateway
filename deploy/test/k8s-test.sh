@@ -19,12 +19,12 @@ check_failed() {
   exit 1
 }
 
-# generate <url>: the key goes through stdin, because arguments are visible to every process.
+# generate <url>: key via stdin, args show up in ps.
 generate() {
   curl -sS --max-time 20 --header @- --json '{"prompt": "kubernetes test"}' "$1/api/generate" <<<"x-api-key: $API_KEY"
 }
 
-# Clients that send one request after the other until the file "stop" exists.
+# Each client sends requests back to back until the file "stop" exists.
 start_clients() {
   rm -f "${work:?}"/*
   local i

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { percentile } from '../../src/store/requestStore.ts';
 
-/** Stored in every result file, so that no copy of the numbers can pass for real traffic. */
+/** Stored in every result file, so nobody mistakes the numbers for real traffic. */
 export const LOAD_TEST_KIND = 'LOAD TEST (mock providers, injected failures)';
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -119,7 +119,7 @@ async function sendOne(url: string, apiKey: string): Promise<Sample> {
 
 export function summarizeSamples(samples: readonly Sample[], elapsedMs: number): LoadStats {
   const successes = samples.filter(({ outcome }) => outcome === 200);
-  // Failed requests count too: leaving them out would hide the time that callers lost on them.
+  // Include failed requests: callers waited for those too.
   const latencies = samples.map(({ latencyMs }) => latencyMs);
   const at = (p: number) => {
     const value = percentile(latencies, p);

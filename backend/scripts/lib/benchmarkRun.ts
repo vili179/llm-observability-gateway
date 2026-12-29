@@ -86,7 +86,7 @@ export async function runBenchmark(deps: BenchmarkDeps): Promise<RequestRecord[]
       });
       // Going on would spend quota on results that the summary could never include.
       if (!persisted) throw new Error(`the result of ${prompt.id} on ${provider} was not stored; stopping`);
-      // Failures are recorded and never retried: the failure is the data point.
+      // No retries: failures are part of what we measure.
       history.push(record);
       log(`[${index + 1}/${prompts.length}] ${prompt.id} ${provider} ${describeResult(record)}`);
     }

@@ -6,7 +6,7 @@ spec:
   replicas: 2
   strategy:
     rollingUpdate:
-      # An old pod goes only after a new one is ready, so a broken version never takes traffic.
+      # Keep the old pod until a new one is ready, so a broken version never gets traffic.
       maxUnavailable: 0
       maxSurge: 1
   selector:
@@ -46,8 +46,8 @@ spec:
             httpGet: { path: /api/health, port: http }
             periodSeconds: 1
             failureThreshold: 30
-          # Deliberately not /api/ready, which checks MongoDB. All pods share that database, so its
-          # outage would remove all of them from the Service, although they can still answer.
+          # Not /api/ready: that checks MongoDB, which all pods share. An outage there would pull
+          # every pod out of the Service even though they can still answer.
           readinessProbe:
             httpGet: { path: /api/health, port: http }
             periodSeconds: 2

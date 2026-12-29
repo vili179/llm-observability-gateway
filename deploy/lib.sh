@@ -46,7 +46,7 @@ aws_json() {
 }
 
 # Runs a read-only aws command. Returns 0 if the resource exists and 1 if AWS says it does not.
-# Any other failure stops the script: an expired sign-in must never read as "it is gone".
+# Any other failure stops the script, so an expired sign-in can't look like "it is gone".
 exists() {
   local output
   if output=$("$@" 2>&1); then

@@ -1,8 +1,8 @@
 # AWS demo runbook
 
-**Deployed once, on 2026-12-28, at commit `11096e8`, and deleted the same evening.** The first run of `deploy.sh` took 9 minutes and all six smoke tests passed. The instance ran for 2 hours and 22 minutes. `teardown.sh` took 90 seconds, and a separate check found nothing left except the two budgets.
+**Deployed once, on 2026-12-28, at commit `1a6eab8`, and deleted the same evening.** The first run of `deploy.sh` took 9 minutes and all six smoke tests passed. The instance ran for 2 hours and 22 minutes. `teardown.sh` took 90 seconds, and a separate check found nothing left except the two budgets.
 
-This is a demo that lives for a few hours: one instance, mock providers and synthetic data. It is not a production setup. There is no TLS, no backup and no second instance.
+This is a demo that lives for a few hours, with one instance, mock providers and synthetic data. It is not a production setup. There is no TLS, no backup and no second instance.
 
 ## Design
 
@@ -25,7 +25,7 @@ flowchart LR
 | No SSH and no port 22 | Systems Manager needs no open port and no key pair. |
 | Metadata hop limit of 1 | Containers cannot reach the credentials of the instance role. Docker itself runs on the host, so it can still write logs. |
 | An explicit deny for other parameters | `AmazonSSMManagedInstanceCore` lets an instance read every parameter in the account. |
-| Private ECR | The repository and its images stay private. |
+| Private ECR | Only this deployment uses the images. |
 | MongoDB on the instance's own disk | The data is synthetic. It disappears with the instance. |
 
 The API key travels over plain HTTP. That is acceptable only because the port is open to one address range, the providers are mocks and the key is deleted with the demo.
@@ -50,11 +50,11 @@ Prices for US East (Ohio), without tax, checked on 2026-12-26.
 
 ### Once, by the account owner
 
-These steps need a person. The scripts never ask for a password, a card or a code.
+The scripts never ask for a password, a card or a code.
 
-The account uses the [new AWS sign-up](https://docs.aws.amazon.com/accounts/latest/reference/sign-up-for-aws.html), which differs from older guides: it has no root user and no separate administrator user. An AWS Builder ID owns the account and signs in as an administrator.
+These steps are for an account from the [new AWS sign-up](https://docs.aws.amazon.com/accounts/latest/reference/sign-up-for-aws.html), which differs from older guides. There is no root user and no separate administrator user. An AWS Builder ID owns the account and signs in as an administrator.
 
-1. Sign up for AWS. AWS chooses the Region from the contact address. For this account it is `us-east-2`, which the scripts also use by default.
+1. Sign up for AWS. AWS chooses the Region from the contact address. The scripts use `us-east-2` by default.
 2. Turn on MFA in AWS Settings. If the account was opened with a Google, Apple, GitHub or Amazon login, secure that login with MFA too.
 3. Install the AWS CLI, version 2.32 or later, with `brew install awscli`.
 4. Sign in from the terminal. A browser page opens, where you choose the project and approve:
@@ -82,7 +82,7 @@ The account uses the [new AWS sign-up](https://docs.aws.amazon.com/accounts/late
 | When it ends | After 6 months or when the credits are used up, whichever comes first | It does not end |
 | Extra protection | The plan itself | A [spend limit](https://docs.aws.amazon.com/accounts/latest/reference/sign-in-new.html) in AWS Settings |
 
-EC2, ECR, CloudFormation, Systems Manager, CloudWatch Logs, IAM and Budgets are all [included in the Free Tier](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html) of the new sign-up, so the demo should not need an upgrade. Whether AWS applies further limits to this account, for example on instance types, shows only when the stack is created.
+EC2, ECR, CloudFormation, Systems Manager, CloudWatch Logs, IAM and Budgets are all [included in the Free Tier](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html) of the new sign-up, so the demo should not need an upgrade. The run on 2026-12-28 was on the Free plan.
 
 ### For each demo
 
@@ -96,7 +96,7 @@ EC2, ECR, CloudFormation, Systems Manager, CloudWatch Logs, IAM and Budgets are 
 
    `deploy.sh` then creates the image repositories and the keys, creates the stack, sets up the instance, seeds 300 synthetic requests and runs the smoke test.
 7. Open the printed address. Copy the API key with the printed command, which does not show it.
-8. Record the evidence below. This writes most of it to a file and masks the account number and the addresses:
+8. To keep a record for the time after the teardown, write the state of the stack to a file. The account number and the addresses are masked:
 
    ```bash
    deploy/evidence.sh > ~/llm-obs-evidence.txt
@@ -107,23 +107,11 @@ EC2, ECR, CloudFormation, Systems Manager, CloudWatch Logs, IAM and Budgets are 
    deploy/teardown.sh
    ```
 
-## Evidence to capture
+## Check the teardown
 
-- [ ] The output of `deploy.sh`, including the smoke test
-- [ ] The dashboard in the browser, with the address visible
-- [ ] `~/llm-obs-evidence.txt`: the stack, the instance, the log streams and the two budgets
-- [ ] The output of `teardown.sh`
-- [ ] The bill two days later
+`teardown.sh` ends with "Nothing is left except the budgets." Look at the bill two days later, because AWS updates it with a delay.
 
-Hide the account number and the email address before sharing a picture.
-
-## Teardown checklist
-
-- [ ] `teardown.sh` ends with "Nothing is left except the budgets."
-- [ ] The EC2 console for US East (Ohio) shows no running instance and no volume.
-- [ ] Two days later, the bill shows no new charges.
-
-Run `teardown.sh` also when the instance has already terminated itself: the images and the keys are still there.
+Run `teardown.sh` also when the instance has already terminated itself, because the images and the keys are still there.
 
 ## If something fails
 

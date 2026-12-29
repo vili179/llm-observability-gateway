@@ -1,16 +1,20 @@
 # LLM Observability Gateway
 
+[![CI](https://github.com/vili179/llm-observability-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/vili179/llm-observability-gateway/actions/workflows/ci.yml)
+
 An application that depends on one LLM provider fails whenever that provider fails. This gateway sends the request to the next provider instead. It is for teams that call LLM APIs and have to decide which provider to try first and when to stop calling one that fails.
 
-[Run it with mock providers](#run-it), no API key from a provider needed.
-
 In a [load test with mock providers](docs/results/loadtest.md), where the first was set to fail 30% of its calls and the backups never to fail, failover raised the success rate from **70.0% to 100.0%** and added **60.1 ms** at p95 with the circuit breaker off. In a [benchmark of three real providers](docs/results/benchmark.md), 305 of 315 calls over three days returned text.
-
-The gateway stores one record per finished request, with every provider attempt, its latency and its error. A React dashboard reads these records and refreshes every 10 seconds.
 
 ![Dashboard for the last 24 hours: 5 of 303 requests failed. The breaker of the first of three providers is open. Charts show latency, answered and failed requests, and tokens over time.](docs/images/dashboard.png)
 
 *Mock providers and synthetic requests, priced at Groq's list price as an example. The first provider failed three times in a row, so its breaker is open and requests go to the second.*
+
+The gateway stores one record per finished request, with every provider attempt, its latency and its error. A React dashboard reads these records and refreshes every 10 seconds.
+
+The backend is TypeScript on Node.js with Express and MongoDB. Redis, OpenTelemetry and Kubernetes are optional. The default providers are mocks, so you can [run it with Docker](#run-it) without a provider key.
+
+For the data side, [`analytics/`](analytics/README.md) loads the benchmark records into BigQuery and models them with 4 dbt models and 31 data tests.
 
 ## Architecture
 
@@ -73,7 +77,7 @@ The caller now gets a 502, or a 503 when every breaker is open, and the failure 
 
 ## Results
 
-### Load test: failover answered every request, and the breaker removed almost all of its delay
+### Failover answered every request in the load test, and the breaker removed almost all of its delay
 
 All providers here are mocks with injected failures, so this measures the gateway and not a provider. Each value is the median of three rounds of 60 seconds with 20 workers.
 
@@ -96,7 +100,7 @@ npm run -s loadtest:suite -- --report-only
 
 Sources: [results and method](docs/results/loadtest.md), [raw files](docs/results/loadtest/), [script](backend/scripts/loadtest-suite.ts).
 
-### Benchmark: real providers answered 305 of 315 calls
+### Real providers answered 305 of 315 benchmark calls
 
 The same 35 prompts went to each provider on each of three days, 2026-12-26 to 2026-12-28.
 
@@ -116,9 +120,19 @@ To compute the table again from the [committed records](analytics/data/benchmark
 
 Sources: [results](docs/results/benchmark.md), [method](docs/results/benchmark-method.md), [script](backend/scripts/benchmark.ts).
 
+### The benchmark in BigQuery, dbt, Airflow and Spark
+
+The benchmark records are exported as one file and loaded into BigQuery. Four dbt models flatten them to one row per provider call and summarize each provider and model, and 31 data tests check the result. A local Airflow DAG runs the same steps with retries. A PySpark job computes the summary a second time, and its counts, error rates and latency percentiles match dbt's.
+
+[![Tableau dashboard of the benchmark. Groq had the lowest median latency and no failed calls, and the highest list cost per 1,000 requests.](docs/images/tableau.png)](https://public.tableau.com/app/profile/vili.dai/viz/LLMgatewayprovidercomparison/Providercomparison)
+
+*The dbt tables as a [dashboard on Tableau Public](https://public.tableau.com/app/profile/vili.dai/viz/LLMgatewayprovidercomparison/Providercomparison). Tableau averages the two middle values for a median and BigQuery returns a measured one, so Gemini shows 776.5 ms here and 767 ms in the table above.*
+
+The data is small, so BigQuery, Airflow and Spark are here to show the pipeline and not because 315 rows need them. Start with the [analytics README](analytics/README.md).
+
 ## Run it
 
-You need Docker with Compose. The default setup uses mock providers, so it needs no provider key.
+You need Docker with Compose.
 
 ```bash
 git clone https://github.com/vili179/llm-observability-gateway.git
@@ -151,13 +165,13 @@ To see traces and metrics in Grafana, start the stack with a local collector and
 docker compose -f docker-compose.yml -f compose.observability.yaml up --build -d --wait
 ```
 
-To run two backends that share their state, add `--scale backend=2` to the `up` command. To run them in a local Kubernetes cluster, see [the Kubernetes notes](docs/deploy/kubernetes.md). To run a demo on one EC2 instance, with scripts that create and delete everything, see the [AWS runbook](docs/deploy/aws-runbook.md).
+To run two backends that share their state, add `--scale backend=2` to the `up` command. To run them in a local Kubernetes cluster, see [the Kubernetes notes](docs/deploy/kubernetes.md). The [AWS runbook](docs/deploy/aws-runbook.md) describes the scripts that deploy a demo to one EC2 instance and delete it again. They ran once, on 2026-12-28.
 
 [`docker-compose.yml`](docker-compose.yml) explains how to use real providers. [`backend/.env.example`](backend/.env.example) lists every setting.
 
 ## Tests
 
-The tests need the Node version in [`.nvmrc`](.nvmrc).
+The backend has 283 tests and the dashboard 21. They need the Node version in [`.nvmrc`](.nvmrc).
 
 ```bash
 cd backend
@@ -165,9 +179,9 @@ npm ci
 npm test
 ```
 
-The MongoDB tests run only when `MONGODB_URI` is set, and the Redis tests only when `REDIS_URL` is set. Both delete the data they create. The Redis tests also pause the server and drop its connections, so point them at a Redis that nothing else uses. [CI](.github/workflows/ci.yml) runs them against MongoDB 8 and Redis 8, and it also runs the frontend tests.
+Without a database, 39 of the backend tests are skipped. Those for MongoDB need `MONGODB_URI`, and those for Redis need `REDIS_URL`. Both delete the data they create. The Redis tests also pause the server and drop its connections, so point them at a Redis that nothing else uses. [CI](.github/workflows/ci.yml) runs all of them, with MongoDB 8 and Redis 8.
 
-- A [failure test](deploy/test/failure-test.sh) starts the whole Compose stack in CI and breaks it: the first provider fails every call, and then MongoDB stops. Callers must still get answers.
+- A [failure test](deploy/test/failure-test.sh) starts the whole Compose stack in CI and breaks it. First one provider fails every call, and then MongoDB stops. Callers must still get answers.
 - A [shared state test](deploy/test/shared-state-test.sh) runs two backends in CI, then stops and freezes Redis. Callers must still get answers.
 - A [telemetry test](deploy/test/telemetry-test.sh) finds a failover in Tempo and Prometheus, checks that its prompt is not there, and stops the collector. Callers must still get answers.
 - A [Kubernetes test](deploy/test/k8s-test.sh) deletes pods, rolls out broken versions and stops MongoDB in a local cluster while clients send requests. Every request must get an answer.
@@ -176,23 +190,13 @@ The MongoDB tests run only when `MONGODB_URI` is set, and the Redis tests only w
 
 ## Other decisions
 
-**Providers are tried in a configured order.** The version before the rebuild shuffled them for each request. A fixed order makes it predictable which provider answers and what a request costs. The first provider takes all the traffic while it is healthy. Code: [`llmService.ts`](backend/src/core/llmService.ts).
-
 **An open breaker admits one trial call.** After the cool-down, one request tests the provider and the others skip it. The alternative was to let all waiting requests through. That burst could overload a provider that is just recovering. Code: [`circuitBreaker.ts`](backend/src/core/circuitBreaker.ts).
 
 **Several instances share breaker states and the rate limit through Redis.** Without it, every instance calls a dead provider until its own breaker opens, and each one uses the full rate limit. A [test with two instances](backend/test/integration/redis.test.ts) shows both cases: the second instance makes 3 failing calls without Redis and none with it. Each change of state is a Lua script, because separate reads and writes would let two instances take the only trial call. An instance that dies during its trial loses it after a deadline. Code: [`redisClient.ts`](backend/src/shared/redisClient.ts).
 
 **A Redis outage costs coordination, not answers.** Each instance then uses a breaker of its own and its own rate limit, and `/api/providers` reports `degraded`. The alternative was to refuse requests, which would turn a failure of Redis into a failure of the gateway. While Redis is away, the total rate can reach the limit times the number of instances. A frozen Redis delays one call per second by 250 ms, and the others skip it. Code: [`sharedState.ts`](backend/src/shared/sharedState.ts).
 
-**The answer survives a failed database write.** The response then carries `persisted: false`, and the server logs the error. Returning a 500 would discard an answer that the provider has already generated. The gateway waits at most 2 seconds for the write, because a frozen database would otherwise delay every answer. The cost is a missing record in the statistics. Code: [`llmService.ts`](backend/src/core/llmService.ts).
-
-**Traces and metrics come from the stored record.** When a request is finished, its record becomes one OpenTelemetry trace with a span per provider call, plus latency, token and error metrics. The names follow the [GenAI conventions](https://github.com/open-telemetry/semantic-conventions-genai), which are still marked as in development and can change. Measuring everything a second time would let Grafana and the dashboard disagree. The cost is that a trace appears only after the request, and that it does not continue the trace of the caller. Prompts, answers and provider error messages are never exported. Code: [`recordTelemetry.ts`](backend/src/telemetry/recordTelemetry.ts).
-
-**Unknown tokens and costs are `null`, not 0.** A zero would claim that the request was free. The statistics count the requests without a known cost or a complete token count, so a reader can see that the totals are lower bounds. A failed request counts as unknown. Code: [`pricing.ts`](backend/src/core/pricing.ts).
-
-**Each request is one document with its attempts embedded.** The alternative was a second collection for attempts. One insert writes the whole request, so a crash cannot leave half of it behind. Statistics per provider have to unwind the attempts. Code: [`mongoRequestStore.ts`](backend/src/store/mongoRequestStore.ts).
-
-**The benchmark calls one provider per request and never retries.** With failover or retries, a second answer would replace the failure that the benchmark should count. Code: [`benchmarkRun.ts`](backend/scripts/lib/benchmarkRun.ts).
+[`docs/decisions.md`](docs/decisions.md) explains the others, such as why a failed database write does not fail the request and why unknown costs are `null`.
 
 ## Known limits
 
@@ -213,5 +217,3 @@ The MongoDB tests run only when `MONGODB_URI` is set, and the Redis tests only w
 - **October 2025**: first version, a take-home project with Gemini only.
 - **February 2026**: more providers, a queue and circuit breakers.
 - **December 2026**: rebuilt in TypeScript with tests. The code before the rebuild is at [`f61a522`](https://github.com/vili179/llm-observability-gateway/tree/f61a5224df49a88958cbca3d8d2ce91d2f785e84).
-
-The rebuild was written with AI assistance.

@@ -40,7 +40,7 @@ export function createApp(deps: AppDeps): Express {
     next();
   });
 
-  // Liveness. Leaves the database out, because a restart would not fix its outage.
+  // Liveness only. No DB check: restarting us wouldn't fix a DB outage.
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' });
   });

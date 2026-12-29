@@ -43,7 +43,7 @@ select
   attempts.recorded_cost_usd
 from attempts
 inner join requests on attempts.request_id = requests.request_id
--- Left joins, so that an unknown prompt or model shows up as a null instead of a missing row.
+-- Left joins: an unknown prompt or model shows up as null instead of dropping the row.
 left join prompts on requests.prompt_id = prompts.prompt_id
 left join list_prices
   on attempts.provider = list_prices.provider

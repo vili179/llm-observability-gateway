@@ -2,7 +2,7 @@
 
 This dbt project models the benchmark records in BigQuery.
 
-**Status, 2026-12-28:** the project has run on BigQuery with all three benchmark days, 315 records. All 31 data tests passed. Counts, error rates, latency percentiles and average tokens in `provider_summary` match the [summary that the backend prints](../docs/results/benchmark.md).
+As of 2026-12-28, the project has run on BigQuery with all three benchmark days, 315 records. All 31 data tests passed. Counts, error rates, latency percentiles and average tokens in `provider_summary` match the [summary that the backend prints](../docs/results/benchmark.md).
 
 ## Data flow
 
@@ -35,7 +35,7 @@ bq --project_id="$GCP_PROJECT" --location=US mk --dataset llm_obs_raw
 
 ## Load and build
 
-Export the records from MongoDB. This reads `backend/.env`.
+The records of all three days are in [`data/benchmark_requests.ndjson`](data/benchmark_requests.ndjson), so you can skip the export. To export your own benchmark from MongoDB, with the settings in `backend/.env`:
 
 ```bash
 npm --prefix ../backend run export:benchmark
@@ -61,13 +61,11 @@ In the BigQuery sandbox, which needs no billing account, tables and views expire
 
 ## Export for Tableau
 
-This writes `exports/fct_attempts.csv` and `exports/provider_summary.csv`. It fails if a file has a different number of rows than its table.
+This writes `exports/fct_attempts.csv` and `exports/provider_summary.csv`. It fails if a file has a different number of rows than its table. The [published dashboard](https://public.tableau.com/app/profile/vili.dai/viz/LLMgatewayprovidercomparison/Providercomparison) uses these two files.
 
 ```bash
 scripts/export_tableau.sh
 ```
-
-The [build sheet](../docs/results/tableau-dashboard.md) describes the dashboard.
 
 ## The same steps in Airflow
 

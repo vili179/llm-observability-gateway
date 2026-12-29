@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# Columns are listed one by one, so that a column added to a mart later is not published by accident.
+# List columns explicitly, so a column added to a mart later isn't published by accident.
 # The labels are built here, because Tableau would need the same calculated field in both files.
 pair="concat(provider, ' / ', model) as pair"
 fct_attempts="$pair, run_id, prompt_id, prompt_category, requested_at, provider, model, status, error_type,
@@ -43,6 +43,6 @@ export_table() {
 export_table fct_attempts "$fct_attempts" "requested_at, provider"
 export_table provider_summary "$provider_summary" "provider, model"
 
-# Moved at the end, so that a failed run never leaves one new file next to one old file.
+# Move both at the end, so a failed run can't leave one new file and one old one.
 mkdir -p exports
 mv "$work"/*.csv exports/

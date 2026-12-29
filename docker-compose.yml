@@ -24,10 +24,10 @@ services:
   #   docker compose up --build --scale backend=2
   redis:
     image: redis:8-alpine
-    # Nothing is saved to disk. The state is seconds old at most, and a restart only means that the
-    # backends discover a running outage again.
+    # Nothing is saved to disk. After a restart, the backends notice a running outage again on
+    # their own.
     command: ["redis-server", "--save", "", "--appendonly", "no"]
-    # No password, so no "ports" either, as for MongoDB.
+    # No password, so no "ports" here either.
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -46,7 +46,7 @@ services:
       REDIS_URL: redis://redis:6379
       MONGODB_URI: mongodb://mongo:27017
       MONGODB_DB: ${MONGODB_DB:-llm_observability}
-      # No defaults: a well-known key would be worse than a stack that refuses to start.
+      # No defaults, so nobody runs this with a well-known key.
       API_KEY: ${API_KEY:?set API_KEY, for example with openssl rand -hex 24}
       ADMIN_API_KEY: ${ADMIN_API_KEY:?set ADMIN_API_KEY to a different value than API_KEY}
       PROVIDER_MODE: ${PROVIDER_MODE:-mock}

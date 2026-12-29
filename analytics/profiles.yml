@@ -1,4 +1,4 @@
-# Holds no secret: oauth uses the credentials of the local gcloud login.
+# No secrets here: oauth uses your local gcloud login.
 llm_obs:
   target: dev
   outputs:

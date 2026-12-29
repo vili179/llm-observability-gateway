@@ -79,17 +79,17 @@ async function main(): Promise<void> {
     const providers = buildProviders(config.providers);
     const service = new LlmService({
       providers,
-      // The interval paces the run, so the queue must never add a wait of its own.
+      // The interval already paces the run, so turn off the queue's limits.
       queue: new RequestQueue({ maxConcurrent: 1, maxPerWindow: Number.MAX_SAFE_INTEGER, windowMs: 1, maxQueued: 1 }),
       store,
       prices: await loadPrices(config.pricesFile),
-      // An open breaker would skip calls, and a skipped call measures nothing.
+      // Never open the breaker: a skipped call gives us no data.
       createBreaker: () => new InMemoryCircuitBreaker({ failureThreshold: Number.POSITIVE_INFINITY, cooldownMs: 0 }),
       attemptTimeoutMs: config.attemptTimeoutMs,
       maxOutputTokens: config.maxOutputTokens,
     });
 
-    // Printed so that a wrong model or limit is noticed before it has spent a day's quota.
+    // Lets you catch a wrong model or limit before it burns a day's quota.
     console.log(`run ${runId}: ${prompts.length} prompts, ${config.providers.mode} providers${dryRun ? ', dry run' : ''}`);
     for (const { name, model } of providers) console.log(`  ${name}: ${model}`);
     console.log(`  max output tokens: ${config.maxOutputTokens}, timeout: ${config.attemptTimeoutMs} ms`);

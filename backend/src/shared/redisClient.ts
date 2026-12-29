@@ -120,11 +120,11 @@ export function createRedisClient(url: string) {
   return createClient({
     url,
     scripts,
-    // Without a connection, commands fail at once. Queued ones would run after the reconnect and
-    // report failures that are long over.
+    // Fail fast while disconnected. Queued commands would run after the reconnect and report
+    // stale failures.
     disableOfflineQueue: true,
     commandOptions: { timeout: COMMAND_TIMEOUT_MS, rejectInFlight: true },
-    // Never gives up: the process keeps serving without Redis and has to notice when it is back.
+    // Retry forever: we keep serving without Redis and need to notice when it's back.
     socket: { reconnectStrategy: (retries) => Math.min(50 * 2 ** retries, MAX_RECONNECT_DELAY_MS) },
   });
 }
@@ -135,8 +135,8 @@ export function createRedisClient(url: string) {
  */
 export async function connectRedis(url: string, log: (message: string, err: unknown) => void): Promise<RedisClient> {
   const client = createRedisClient(url);
-  // Commands only say that the client is offline. This event has the reason, such as a wrong
-  // password, but repeats it on every attempt to reconnect.
+  // Commands only report that the client is offline. The reason, e.g. a wrong password, comes
+  // with this event, which repeats on every reconnect attempt.
   let lastMessage: string | undefined;
   client.on('error', (err: Error) => {
     if (err.message !== lastMessage) log('Redis connection failed', err);

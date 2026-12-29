@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the AWS Compose file on this machine and applies the same seed and smoke test as deploy.sh.
-# Removes everything it created, also after a failure.
+# Cleans up after itself, even on failure.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

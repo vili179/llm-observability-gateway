@@ -13,7 +13,7 @@ url=${1:-http://127.0.0.1:8080}
 
 fail() { echo "FAIL  $1" >&2; echo "$answer" | jq . >&2 || echo "$answer" >&2; exit 1; }
 
-# Prints the answer. The header goes through stdin, because arguments are visible to every process.
+# Prints the answer. Header via stdin: args show up in ps.
 generate() {
   curl -sS --max-time 20 --header @- --json '{"prompt": "failure test"}' "$url/api/generate" \
     <<<"x-api-key: $API_KEY"

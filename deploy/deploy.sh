@@ -60,7 +60,7 @@ done
 echo "== keys"
 for parameter in $PARAMETERS; do
   if ! exists aws ssm get-parameter --name "$parameter"; then
-    # Not as an argument, because arguments are visible to every process on this machine.
+    # Piped, not passed as an arg: args show up in ps.
     openssl rand -hex 24 | jq -R --arg name "$parameter" --arg tag "$PROJECT_TAG" \
       '{Name: $name, Type: "SecureString", Value: ., Tags: [{Key: "Project", Value: $tag}]}' |
       aws_json ssm put-parameter >/dev/null

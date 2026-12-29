@@ -12,7 +12,7 @@ flowchart LR
 ## Design
 
 - **A repeated run gives the same tables.** The export rewrites its file, `bq load --replace` overwrites the raw table, and dbt recreates its tables. Only one run is active at a time.
-- **Two retries, 30 seconds apart**, for steps that can fail for a short time, such as a network call. `dbt_test` has none: running a data test again does not change the data.
+- **Two retries, 30 seconds apart**, for steps that can fail for a short time, such as a network call. `dbt_test` has none, because running a data test again does not change the data.
 - **An empty database stops the first task**, so it cannot empty the table in BigQuery.
 - **The tests run after all models are built.** A failed test marks the run as failed, but the new tables are already in place. A plain `dbt build` tests each model before it builds the next one.
 - **No secrets in the DAG.** The tasks use the local Google Cloud login and `backend/.env`.

@@ -30,7 +30,7 @@ PRICE_SCHEMA = """
 """
 
 Z = 1.959964  # The same constant as in provider_summary.sql.
-# One per core used. The default of 200 would create almost only empty partitions here.
+# One per core. The default of 200 would mostly create empty partitions here.
 SHUFFLE_PARTITIONS = 2
 
 
@@ -44,7 +44,7 @@ def called_attempts(requests: DataFrame, prices: DataFrame) -> DataFrame:
     is_rate_limited = F.coalesce(F.col("error_type") == "rate_limited", F.lit(False))
     return (
         attempts.where(F.col("status") != "skipped")
-        # Broadcast: the price list has a few rows, so sending it to every task avoids a shuffle.
+        # The price list is only a few rows, so broadcast it to avoid a shuffle.
         .join(F.broadcast(prices), ["provider", "model"], "left")
         .withColumn("is_success", F.col("status") == "success")
         .withColumn("is_rate_limited", is_rate_limited)

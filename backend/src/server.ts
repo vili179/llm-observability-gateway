@@ -53,19 +53,19 @@ async function main(): Promise<void> {
 
   const shutDown = async (signal: NodeJS.Signals) => {
     console.log(`${signal} received, finishing requests in progress`);
-    // Long enough for a request that has just started and has to try every provider.
+    // Enough for a request that just started and has to try every provider.
     const deadlineMs = config.attemptTimeoutMs * providers.length + SHUTDOWN_GRACE_MS;
     setTimeout(() => {
       console.error('shutdown took too long, exiting');
       process.exit(1);
     }, deadlineMs).unref();
 
-    // The queue goes first: its waiting requests get a 503 now instead of delaying the close.
+    // Queue first: waiting requests get a 503 now instead of delaying the close.
     queue.stop();
     const closed = once(server, 'close');
     server.close();
     await closed;
-    // After the server, because requests in progress still have to be saved.
+    // After the server: in-flight requests still need to be saved.
     await closeStore();
     coordination.close();
     await telemetry?.close();

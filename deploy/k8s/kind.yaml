@@ -1,4 +1,4 @@
-# One node is enough: the subject is two copies of the backend, not two machines.
+# One node is enough to test two backend replicas.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes:

@@ -25,7 +25,7 @@ export default function App() {
   const [loadError, setLoadError]   = useState(null);
   const [loadedAt, setLoadedAt]     = useState(null);
   const [sendError, setSendError]   = useState(null);
-  // In memory only: anything in localStorage can be read by every script on the page.
+  // In memory only: any script on the page can read localStorage.
   const [keyDraft, setKeyDraft]     = useState("");
   // Applied on blur or send, so half-typed keys are not sent to the server.
   const [apiKey, setApiKey]         = useState("");
@@ -56,7 +56,7 @@ export default function App() {
     }
   }, [statsWindow, apiKey]);
 
-  // A slow send outlives the render that started it, and with it the window and key of that render.
+  // By the time a slow send finishes, the window or key may have changed. Reload with the current ones.
   useEffect(() => { loadNow.current = load; }, [load]);
 
   useEffect(() => {

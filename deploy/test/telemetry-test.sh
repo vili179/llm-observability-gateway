@@ -18,7 +18,7 @@ answer=null
 
 fail() { echo "FAIL  $1" >&2; jq . >&2 <<<"$answer" || echo "$answer" >&2; exit 1; }
 
-# The header goes through stdin, because arguments are visible to every process.
+# Header via stdin: args show up in ps.
 generate() {
   curl -sS --max-time 20 --header @- --json "{\"prompt\": \"$marker\"}" "$url/api/generate" \
     <<<"x-api-key: $API_KEY"

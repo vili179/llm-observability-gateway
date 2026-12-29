@@ -32,7 +32,7 @@ const COMMON_ENV = {
   PROVIDER_MODE: 'mock',
   MOCK_JITTER_MS: '20',
   BREAKER_COOLDOWN_MS: '30000',
-  // Limits high enough never to bind: the queue is not what these scenarios compare.
+  // High enough that the queue never kicks in.
   QUEUE_MAX_PER_MINUTE: '100000000',
   QUEUE_MAX_CONCURRENT: '64',
   QUEUE_MAX_QUEUED: '10000',
@@ -50,14 +50,14 @@ async function freePort(): Promise<number> {
 /** Runs one scenario on a server of its own, so no breaker state or warm-up carries over. */
 async function runScenario(name: string, round: number, seconds: number, mongoUri: string): Promise<LoadResult> {
   const { label, env } = SCENARIOS[name]!;
-  // A new seed per round. With one seed, every round would repeat the same failures and look too stable.
+  // New seed per round, or every round would replay the same failures and look too stable.
   const settings = { ...COMMON_ENV, ...env, MOCK_SEED: String(round * 100) };
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const apiKey = randomBytes(24).toString('hex');
 
   const server = spawn(process.execPath, ['src/server.ts'], {
-    // Built from scratch: an inherited provider key or database name must not reach this server.
+    // Built from scratch so the server can't inherit a provider key or DB name.
     env: {
       PATH: process.env['PATH'],
       ...settings,
@@ -122,12 +122,12 @@ if (!values['report-only']) {
   const seconds = Number(values.seconds);
   const rounds = Number(values.rounds);
   if (!(seconds > 0) || !Number.isInteger(rounds) || rounds < 1) throw new Error('invalid --seconds or --rounds');
-  // No default: guessing could write thousands of records to someone else's database server.
+  // No default: this writes thousands of records, so make the caller pick the DB.
   const mongoUri = process.env['LOADTEST_MONGODB_URI'];
   if (!mongoUri) throw new Error('LOADTEST_MONGODB_URI is required, e.g. mongodb://127.0.0.1:27017');
 
   await mkdir(values.out, { recursive: true });
-  // Whole rounds, not one scenario three times: a slow spell of the machine then hits all four.
+  // Run whole rounds, so a slow spell on the machine hits all four scenarios.
   for (let round = 1; round <= rounds; round += 1) {
     for (const name of Object.keys(SCENARIOS)) {
       const result = await runScenario(name, round, seconds, mongoUri);

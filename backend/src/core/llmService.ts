@@ -134,7 +134,7 @@ export class LlmService {
     }
   }
 
-  /** A store outage costs a record, not the answer. */
+  /** If the store is down, we lose the record but still return the answer. */
   async #persist(record: RequestRecord): Promise<boolean> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
@@ -142,7 +142,7 @@ export class LlmService {
       timer = setTimeout(giveUp, STORE_TIMEOUT_MS);
     });
     try {
-      // race() also handles a save that rejects after the timeout, so it cannot end the process.
+      // race() also handles a save that rejects after the timeout, so it can't crash the process.
       await Promise.race([this.#deps.store.save(record), timeout]);
       return true;
     } catch (err) {

@@ -16,10 +16,7 @@ export type RealProviderName = (typeof REAL_PROVIDERS)[number];
 const splitList = (value: string) => value.split(',').map((item) => item.trim()).filter(Boolean);
 const integer = (min: number, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
 
-/**
- * One hour. Node fires a timer longer than about 24.8 days at once, so every attempt would time out
- * immediately. The shutdown deadline is a multiple of this value and has to stay below that too.
- */
+/** One hour. Node fires timers longer than 24.8 days at once, and the shutdown deadline is a multiple of this. */
 const MAX_ATTEMPT_TIMEOUT_MS = 3_600_000;
 
 const secret = z
@@ -27,10 +24,7 @@ const secret = z
   .min(16, 'must have at least 16 characters')
   .refine((value) => !value.startsWith('replace-with'), 'is still the placeholder from .env.example');
 
-/**
- * A provider key is sent as an HTTP header, which cannot hold a line break or non-ASCII text.
- * Checked here because fetch would fail on every call, with an error that quotes the key.
- */
+/** Goes into an HTTP header. With an invalid character, fetch throws an error that quotes the key. */
 const providerKey = z
   .string()
   .trim()
@@ -39,9 +33,8 @@ const providerKey = z
 
 const isOrigin = (value: string) => URL.canParse(value) && new URL(value).origin === value;
 
-const isRedisUrl = (value: string) => URL.canParse(value) && ['redis:', 'rediss:'].includes(new URL(value).protocol);
-
-const isHttpUrl = (value: string) => URL.canParse(value) && ['http:', 'https:'].includes(new URL(value).protocol);
+const hasProtocol = (...protocols: string[]) => (value: string) =>
+  URL.canParse(value) && protocols.includes(new URL(value).protocol);
 
 const mockProviderSchema = z
   .string()
@@ -58,8 +51,8 @@ const envSchema = z
     PORT: integer(0, 65_535).default(8888),
     MONGODB_URI: z.string().optional(),
     MONGODB_DB: z.string().default('llm_observability'),
-    REDIS_URL: z.string().refine(isRedisUrl, 'must be a redis:// or rediss:// URL').optional(),
-    OTEL_EXPORTER_OTLP_ENDPOINT: z.string().refine(isHttpUrl, 'must be an http:// or https:// URL').optional(),
+    REDIS_URL: z.string().refine(hasProtocol('redis:', 'rediss:'), 'must be a redis:// or rediss:// URL').optional(),
+    OTEL_EXPORTER_OTLP_ENDPOINT: z.string().refine(hasProtocol('http:', 'https:'), 'must be an http:// or https:// URL').optional(),
     API_KEY: secret,
     ADMIN_API_KEY: secret,
     CORS_ORIGINS: z
@@ -68,7 +61,7 @@ const envSchema = z
       .transform(splitList)
       .pipe(z.array(z.string().refine(isOrigin, 'must be an origin such as https://app.example.com, without a path'))),
 
-    // No default: guessing "mock" in production would serve fake answers without anyone noticing.
+    // No default, so production cannot serve mock answers by accident.
     PROVIDER_MODE: z.enum(['real', 'mock']),
     PROVIDER_ORDER: z
       .string()
@@ -148,9 +141,7 @@ export interface Config {
   port: number;
   /** Null means the in-memory store, which only non-production environments may use. */
   mongo: { uri: string; dbName: string } | null;
-  /** Null means that breakers and the rate window belong to this instance alone. */
   redisUrl: string | null;
-  /** Null means that no traces or metrics are exported. */
   otlpEndpoint: string | null;
   apiKey: string;
   adminApiKey: string;
@@ -163,7 +154,6 @@ export interface Config {
   breaker: { failureThreshold: number; cooldownMs: number };
 }
 
-/** Called once at startup. The rest of the code receives values and never reads process.env. */
 export function loadConfig(source: Record<string, string | undefined>): Config {
   // `KEY=` in an env file means "not set", but arrives as an empty string.
   const present = Object.fromEntries(Object.entries(source).filter(([, value]) => value?.trim()));
@@ -220,7 +210,7 @@ const pricesFileSchema = z.object({
   ),
 });
 
-/** A missing file means unknown prices, reported as null. A broken file is a mistake, so it throws. */
+/** A missing file means unknown prices. A broken one throws. */
 export async function loadPrices(path: string): Promise<PriceTable> {
   let text: string;
   try {

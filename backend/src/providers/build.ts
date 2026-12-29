@@ -13,7 +13,7 @@ const OPENAI_COMPATIBLE_BASE_URLS = {
 export function buildProviders(config: ProvidersConfig): Provider[] {
   if (config.mode === 'mock') {
     const { mocks, jitterMs, seed } = config;
-    // Each mock gets its own seed. With a shared one they would all fail at the same moments.
+    // With a shared seed, all mocks would fail at the same moments.
     return mocks.map((mock, index) => new MockProvider({ ...mock, jitterMs, seed: seed + index }));
   }
 

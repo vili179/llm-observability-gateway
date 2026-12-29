@@ -25,7 +25,6 @@ export interface RequestQueueOptions {
   windowMs: number;
   /** Most tasks allowed to wait. Tasks that can start at once do not count. */
   maxQueued: number;
-  /** Asked before each start, in addition to the limits above. */
   startLimit?: StartLimit | undefined;
   now?: () => number;
 }
@@ -34,10 +33,7 @@ export interface QueueStats {
   active: number;
   queued: number;
   startsInWindow: number;
-  /**
-   * Refused because the queue was full, since the process started. Only counted: storing a record
-   * for each one would add database writes at the moment the gateway is overloaded.
-   */
+  /** Refused because the queue was full, since the process started. */
   rejected: number;
 }
 
@@ -59,9 +55,8 @@ interface QueueEntry {
  * A sliding window, unlike a fixed one, cannot let through two full bursts around a window
  * boundary. The cost is one stored timestamp per start, at most maxPerWindow of them.
  *
- * A task held back by the optional StartLimit keeps its place among the running tasks. A task with a
- * higher priority that arrives meanwhile cannot overtake it, which spares the queue a second,
- * asynchronous way to pick the next task.
+ * A task held back by the StartLimit keeps its slot, so a later task with a higher priority cannot
+ * overtake it.
  *
  * Waiting tasks are lost if the process dies, and strict priority can starve low priorities.
  */
@@ -131,7 +126,6 @@ export class RequestQueue {
     for (const entry of this.#waiting.splice(0)) {
       entry.reject(new QueueStoppedError());
     }
-    // They have not started, and their wait could outlast the shutdown deadline.
     for (const { timer, end } of this.#held) {
       clearTimeout(timer);
       end();
@@ -148,7 +142,6 @@ export class RequestQueue {
     };
   }
 
-  /** The only place tasks start. Called whenever a task arrives, a task ends or the window moves. */
   #drain(): void {
     this.#clearTimer();
     while (this.#hasCapacity()) {

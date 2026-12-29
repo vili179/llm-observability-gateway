@@ -1,20 +1,14 @@
 import { createClient, defineScript } from '@redis/client';
 import type { CommandParser } from '@redis/client';
 
-/**
- * Upper bound for what a slow Redis can add to one request step. A script normally takes well
- * under a millisecond on the server, so this only cuts off an instance that is stuck.
- */
+/** Upper bound for what a slow Redis can add to one request step. */
 const COMMAND_TIMEOUT_MS = 250;
 const MAX_RECONNECT_DELAY_MS = 1_000;
 
 /** How long startup waits for Redis before the first requests run without it. */
 const STARTUP_WAIT_MS = 2_000;
 
-/**
- * Every script reads the clock of Redis, not of the caller: instances whose clocks disagree would
- * otherwise disagree on when a cool-down ends. Tests pass a time of their own.
- */
+/** The clock of Redis, because the clocks of the instances can disagree. Tests pass their own time. */
 const READ_CLOCK = `
 local time = redis.call('TIME')
 local now = tonumber(ARGV[1]) or (time[1] * 1000 + math.floor(time[2] / 1000))
@@ -122,7 +116,6 @@ const scripts = {
 
 export type RedisClient = ReturnType<typeof createRedisClient>;
 
-/** Does not connect yet. */
 export function createRedisClient(url: string) {
   return createClient({
     url,

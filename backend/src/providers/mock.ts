@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { ProviderError } from '../errors.ts';
 import type { GenerateOptions, Provider, ProviderResult } from '../types.ts';
 
-/** Mulberry32: small and repeatable, which is all a simulation needs. Not for anything secret. */
+/** Mulberry32. Not for anything secret. */
 export function seededRandom(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -14,7 +14,7 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
-// A rough rule of thumb, good enough for made-up usage numbers.
+// Rough rule of thumb.
 const CHARS_PER_TOKEN = 4;
 
 export interface MockProviderConfig {
@@ -27,7 +27,6 @@ export interface MockProviderConfig {
   seed: number;
 }
 
-/** Simulates a provider without a network, for local development and load tests. */
 export class MockProvider implements Provider {
   readonly name: string;
   readonly model = 'mock-model';

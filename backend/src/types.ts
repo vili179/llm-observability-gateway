@@ -1,5 +1,3 @@
-// Shared domain types. No runtime code lives here, so every other file imports it with `import type`.
-
 /** Why a provider attempt did not produce an answer. */
 export type ErrorType =
   | 'timeout' // we aborted the call, or the provider answered 408/504
@@ -22,7 +20,6 @@ export interface TokenUsage {
   outputTokens: number;
 }
 
-/** What an adapter returns on success. */
 export interface ProviderResult {
   text: string;
   model: string;
@@ -36,14 +33,12 @@ export interface GenerateOptions {
   maxOutputTokens: number;
 }
 
-/** The only thing the service knows about a provider. Each adapter implements this. */
 export interface Provider {
   readonly name: string;
   readonly model: string;
   generate(prompt: string, options: GenerateOptions): Promise<ProviderResult>;
 }
 
-/** One row per provider attempt. This is the grain the warehouse uses later. */
 export interface Attempt {
   provider: string;
   model: string;
@@ -60,7 +55,6 @@ export interface Attempt {
   finishReason: string | null;
 }
 
-/** One document per request, successful or not. */
 export interface RequestRecord {
   requestId: string;
   createdAt: Date;
@@ -80,7 +74,7 @@ export interface RequestRecord {
   outputTokens: number | null;
   totalTokens: number | null;
   costUsd: number | null;
-  /** Benchmark bookkeeping. Null for ordinary API traffic. */
+  /** Set by the benchmark only. */
   runId: string | null;
   promptId: string | null;
   requestedProviders: string[] | null;
@@ -88,7 +82,7 @@ export interface RequestRecord {
 
 export interface ProviderStats {
   provider: string;
-  /** Attempts that actually reached the provider (skipped attempts are not counted). */
+  /** Without the skipped ones. */
   attempts: number;
   errors: number;
   skipped: number;

@@ -1,4 +1,3 @@
-/** How often a broken Redis is tried again. */
 const RETRY_INTERVAL_MS = 1_000;
 
 export interface SharedStateOptions {
@@ -7,10 +6,8 @@ export interface SharedStateOptions {
 }
 
 /**
- * Decides, call by call, between Redis and the fallback inside this process.
- *
- * After a failure, one call per interval tries Redis again and the others skip it. Otherwise every
- * request would wait for the timeout of a frozen Redis, several times each.
+ * Runs a call against Redis, or its fallback while Redis is away. After a failure, only one call per
+ * interval tries Redis again, so that not every request waits for the timeout of a frozen Redis.
  */
 export class SharedState {
   readonly #log: SharedStateOptions['log'];
@@ -23,7 +20,6 @@ export class SharedState {
     this.#now = options.now ?? (() => performance.now());
   }
 
-  /** False while this instance works alone. */
   get available(): boolean {
     return this.#available;
   }

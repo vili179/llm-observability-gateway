@@ -30,11 +30,7 @@ export interface WarehouseRow {
   attempts: WarehouseAttempt[];
 }
 
-/**
- * Measurements only. Every field is named here instead of being copied with a spread, so text
- * added to a record later cannot reach the warehouse by accident. Provider error messages stay
- * behind too, because a provider may quote the prompt or account details in them.
- */
+/** Measurements only. No spread, so prompts, answers and error messages cannot slip into the warehouse. */
 export function toWarehouseRow(record: StoredRequest): WarehouseRow {
   const { requestedProviders } = record;
   return {

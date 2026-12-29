@@ -19,7 +19,6 @@ async function connectStore(mongo: Config['mongo']): Promise<StoreConnection> {
   return { store: new InMemoryRequestStore(), close: async () => {} };
 }
 
-/** The composition root: the only place that reads the environment and wires real parts together. */
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   const prices = await loadPrices(config.pricesFile);
@@ -66,7 +65,7 @@ async function main(): Promise<void> {
     const closed = once(server, 'close');
     server.close();
     await closed;
-    // Last, because requests in progress still have to be saved.
+    // After the server, because requests in progress still have to be saved.
     await closeStore();
     coordination.close();
     await telemetry?.close();
@@ -84,7 +83,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  // A configuration mistake needs its message, not a stack trace.
   console.error(err instanceof ConfigError ? err.message : err);
   process.exit(1);
 });

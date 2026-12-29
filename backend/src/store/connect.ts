@@ -8,10 +8,7 @@ export interface StoreConnection {
   close: () => Promise<void>;
 }
 
-/**
- * Creates the only MongoClient in the process. It owns the connection pool, so everything shares it.
- * Rejects when the database is unreachable. Falling back to memory would hide lost data.
- */
+/** Rejects when the database is unreachable. Falling back to memory would hide lost data. */
 export async function connectMongoStore(mongo: NonNullable<Config['mongo']>): Promise<StoreConnection> {
   const client = new MongoClient(mongo.uri, { serverSelectionTimeoutMS: 5_000 });
   const store = new MongoRequestStore(client.db(mongo.dbName));

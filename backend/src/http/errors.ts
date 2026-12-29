@@ -8,7 +8,6 @@ export type Log = (message: string, err: unknown) => void;
 
 const QUEUE_FULL_RETRY_SECONDS = 5;
 
-/** The only place that writes an error body, so every error has the same shape. */
 export function sendError(
   res: Response,
   status: number,
@@ -19,7 +18,6 @@ export function sendError(
   res.status(status).json({ error: { code, message, ...details } });
 }
 
-/** Maps thrown errors to responses. Anything unrecognised is logged and hidden from the caller. */
 export function errorHandler(log: Log): ErrorRequestHandler {
   // Express recognises error handlers by their four parameters.
   return (err: unknown, _req, res, next) => {

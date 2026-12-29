@@ -6,7 +6,6 @@ export const MAX_PROMPT_CHARS = 8_000;
 const SOURCES = ['api', 'benchmark', 'loadtest', 'demo'] as const satisfies readonly Source[];
 const sourceSchema = z.enum(SOURCES).optional();
 
-/** Strict: a misspelled option should fail loudly instead of being ignored. */
 export const generateBodySchema = z.strictObject({
   prompt: z.string().trim().min(1).max(MAX_PROMPT_CHARS),
   priority: z.int().min(0).max(9).optional(),

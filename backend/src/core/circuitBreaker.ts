@@ -15,10 +15,9 @@ export interface BreakerSnapshot {
   retryInMs: number | null;
 }
 
-/** Permission for one call. Opaque to callers, who only hand it back. */
+/** Permission for one call. */
 export interface Permit {
   readonly issuer: CircuitBreaker;
-  /** Says which period between two outages the call belongs to. */
   readonly generation: string;
 }
 
@@ -28,10 +27,8 @@ export interface Permit {
  * Every permit from acquire() must be handed back by exactly one of recordSuccess(),
  * recordFailure() or release(). Otherwise a half-open breaker keeps its only trial slot forever.
  *
- * A permit expires when the breaker opens. A slow call from before the outage can finish during a
- * later trial, and its result must not be taken for the result of that trial.
- *
- * The methods are asynchronous because the state can live outside the process.
+ * A permit expires when the breaker opens, so a slow call from before the outage cannot decide a
+ * later trial.
  */
 export interface CircuitBreaker {
   /** Null means: do not call the provider. Can move open to half_open and claim the trial slot. */
@@ -43,7 +40,6 @@ export interface CircuitBreaker {
   snapshot(): Promise<BreakerSnapshot>;
 }
 
-/** State is per process: with several instances, each one learns about an outage by itself. */
 export class InMemoryCircuitBreaker implements CircuitBreaker {
   readonly #failureThreshold: number;
   readonly #cooldownMs: number;
@@ -53,7 +49,7 @@ export class InMemoryCircuitBreaker implements CircuitBreaker {
   #consecutiveFailures = 0;
   #retryAt = 0;
   #trialInFlight = false;
-  /** Goes up each time the breaker opens, which makes every earlier permit stale. */
+  /** Bumped each time the breaker opens, which makes every earlier permit stale. */
   #generation = 0;
 
   constructor(options: CircuitBreakerOptions) {
@@ -67,11 +63,10 @@ export class InMemoryCircuitBreaker implements CircuitBreaker {
 
     if (this.#state === 'open') {
       if (this.#now() < this.#retryAt) return null;
-      // Moving lazily, on the next request, avoids a timer per provider.
       this.#state = 'half_open';
     }
 
-    // One trial only: a burst could knock over a provider that is just recovering.
+    // One trial only: a burst could knock over a recovering provider.
     if (this.#trialInFlight) return null;
     this.#trialInFlight = true;
     return this.#permit();

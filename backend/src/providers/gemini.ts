@@ -50,10 +50,7 @@ const PROMPT_FINISH_REASONS: ReadonlySet<string> = new Set([
   'SPII',
 ]);
 
-/**
- * Gemini reports thinking tokens apart from the visible answer, while the OpenAI dialect
- * folds them into completion_tokens. Adding them here keeps outputTokens comparable.
- */
+/** Adds the thinking tokens, which the OpenAI dialect already includes in completion_tokens. */
 function toTokenUsage(usage: z.infer<typeof usageSchema> | null | undefined): TokenUsage | null {
   // Every prompt has tokens, so a missing prompt count means unknown, not zero.
   if (usage?.promptTokenCount == null) return null;
@@ -95,7 +92,6 @@ export class GeminiProvider implements Provider {
     const { candidates, promptFeedback, usageMetadata } = parsed.data;
     const candidate = candidates?.[0];
     const text = (candidate?.content?.parts ?? [])
-      // Thought summaries are not part of the answer.
       .filter((part) => part.thought !== true)
       .map((part) => part.text ?? '')
       .join('');

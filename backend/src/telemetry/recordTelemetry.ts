@@ -12,11 +12,8 @@ const PROVIDER_NAMES: Record<string, string> = { gemini: 'gcp.gemini' };
 const OPERATION = 'chat';
 
 /**
- * Turns a finished request into one trace and a few metrics.
- *
- * Both are derived from the stored record instead of being measured again, so the dashboard and
- * Grafana cannot disagree about a request. Prompts, answers and provider error messages are left
- * out: telemetry has its own readers and retention, and an error message can quote the prompt.
+ * Turns a finished request into one trace and a few metrics, derived from the stored record so that
+ * the dashboard and Grafana cannot disagree. Prompts, answers and error messages stay out.
  */
 export class RecordTelemetry {
   readonly #tracer: Tracer;
@@ -75,7 +72,6 @@ export class RecordTelemetry {
     for (const attempt of record.attempts) {
       const attemptStartedAt = attempt.startedAt.getTime();
       if (attempt.status === 'skipped') {
-        // An event and not a span: the provider was never called.
         request.addEvent('provider skipped', providerAttributes(attempt), attemptStartedAt);
         continue;
       }
@@ -101,7 +97,6 @@ export class RecordTelemetry {
         continue;
       }
       this.#operationDuration.record(attempt.latencyMs / 1000, { ...attributes, ...errorAttributes(attempt) });
-      // Unknown usage is left out. Recording 0 would claim that the call was free.
       if (attempt.inputTokens !== null) {
         this.#tokenUsage.record(attempt.inputTokens, { ...attributes, 'gen_ai.token.type': 'input' });
       }

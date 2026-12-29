@@ -1,7 +1,7 @@
 import { ObjectId } from 'mongodb';
 import type { Collection, Db, Document, Filter } from 'mongodb';
 import type { ProviderStats, RequestRecord, Stats, TimelinePoint } from '../types.ts';
-import { InvalidCursorError } from './requestStore.ts';
+import { InvalidCursorError, ratio } from './requestStore.ts';
 import type { ListOptions, ListResult, RequestStore, StatsOptions } from './requestStore.ts';
 
 type TotalsRow = Omit<Stats['totals'], 'errorRate' | 'p95LatencyMs'> & { p95: PercentileResult };
@@ -24,21 +24,17 @@ const EMPTY_TOTALS: TotalsRow = {
 };
 
 const countIf = (condition: Document) => ({ $sum: { $cond: [condition, 1, 0] } });
-// Approximate is the only method MongoDB offers here. It avoids sorting every latency in memory.
 const p95 = (input: unknown) => ({ $percentile: { input, p: [0.95], method: 'approximate' } });
-const ratio = (part: number, whole: number) => (whole === 0 ? null : part / whole);
 
 export class MongoRequestStore implements RequestStore {
   readonly #db: Db;
   readonly #requests: Collection<RequestRecord>;
 
-  /** Takes a Db so the whole process shares one MongoClient, and with it one connection pool. */
   constructor(db: Db) {
     this.#db = db;
     this.#requests = db.collection<RequestRecord>('requests');
   }
 
-  /** Safe to call on every start: creating an index that already exists does nothing. */
   async ensureIndexes(): Promise<void> {
     await this.#requests.createIndexes([
       { key: { createdAt: -1 } },
@@ -64,7 +60,7 @@ export class MongoRequestStore implements RequestStore {
       filter._id = { $lt: new ObjectId(before) };
     }
 
-    // One extra row tells us whether another page exists without a second query.
+    // The extra row tells whether another page exists.
     const rows = await this.#requests.find(filter).sort({ _id: -1 }).limit(limit + 1).toArray();
     const items = rows.slice(0, limit).map(({ _id, ...record }) => ({ ...record, id: _id.toHexString() }));
     return { items, nextCursor: rows.length > limit ? (items.at(-1)?.id ?? null) : null };
@@ -72,7 +68,6 @@ export class MongoRequestStore implements RequestStore {
 
   async stats({ since, bucketMinutes, source }: StatsOptions): Promise<Stats> {
     const $match = { createdAt: { $gte: since }, ...(source !== undefined && { source }) };
-    // Not one snapshot: a request saved in between can appear in one result and not another.
     const [totals, providers, timeline] = await Promise.all([
       this.#totals($match),
       this.#providers($match),
@@ -102,10 +97,8 @@ export class MongoRequestStore implements RequestStore {
             failovers: countIf({ $gt: ['$attemptCount', 1] }),
             avgLatencyMs: { $avg: '$latencyMs' },
             p95: p95('$latencyMs'),
-            // $sum ignores null, so unknown values add nothing.
             inputTokens: { $sum: '$inputTokens' },
             outputTokens: { $sum: '$outputTokens' },
-            // totalTokens is null as soon as either side is unknown.
             requestsWithUnknownTokens: countIf({ $eq: ['$totalTokens', null] }),
             costUsd: { $sum: '$costUsd' },
             requestsWithUnknownCost: countIf({ $eq: ['$costUsd', null] }),

@@ -4,10 +4,7 @@ import { sendError } from './errors.ts';
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
 
-/**
- * Compares in constant time, so response times do not reveal how much of a key was right.
- * Hashing first gives both sides the equal length that timingSafeEqual requires.
- */
+/** Constant time. Hashing gives both sides the equal length that timingSafeEqual requires. */
 export function keysMatch(provided: string, expected: string): boolean {
   return timingSafeEqual(digest(provided), digest(expected));
 }

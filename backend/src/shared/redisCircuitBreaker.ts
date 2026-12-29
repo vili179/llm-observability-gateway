@@ -8,12 +8,10 @@ const IDLE_TTL_MS = 24 * 60 * 60_000;
 
 export interface RedisCircuitBreakerOptions extends CircuitBreakerOptions {
   client: RedisClient;
-  /** Breakers with the same key share one state. */
   key: string;
   /**
-   * After this time, a trial without a result is given up and another call may take its place.
-   * Without it, an instance that dies during its trial would keep the provider blocked forever.
-   * Must be longer than the longest call.
+   * After this time another call may take over the trial. Otherwise an instance that dies during
+   * its trial would block the provider forever. Must be longer than the longest call.
    */
   trialLeaseMs: number;
 }
@@ -68,9 +66,8 @@ export class RedisCircuitBreaker implements CircuitBreaker {
 /**
  * Uses the shared breaker, and one of its own while Redis is away. Never rejects.
  *
- * The own breaker starts without knowledge of the shared one, so an instance may have to discover
- * a running outage again. The alternatives are worse: without any breaker, every request would wait
- * for a dead provider, and refusing calls would turn a Redis outage into a gateway outage.
+ * The own breaker knows nothing about the shared one, so an instance may have to discover a running
+ * outage again.
  */
 export class FallbackCircuitBreaker implements CircuitBreaker {
   readonly #sharedState: SharedState;
@@ -110,8 +107,8 @@ export class FallbackCircuitBreaker implements CircuitBreaker {
   }
 
   /**
-   * The breaker that allowed the call gets its result, also when Redis went away or came back in the
-   * meantime. A result that Redis misses is lost: it is one failure less, or a trial that expires.
+   * The result goes to the breaker that allowed the call, even if Redis went away or came back in
+   * the meantime. A result that Redis misses is lost.
    */
   async #settle(permit: Permit, settle: () => Promise<void>): Promise<void> {
     if (permit.issuer === this.#shared) await this.#sharedState.run(settle, () => {});

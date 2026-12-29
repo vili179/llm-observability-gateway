@@ -9,10 +9,6 @@ interface OpenAiUsage {
   completion_tokens: number;
 }
 
-/**
- * Unknown usage is null rather than zero: a zero would silently understate cost.
- * completion_tokens already includes reasoning tokens, so they are not added again.
- */
 export function toTokenUsage(usage: OpenAiUsage | null | undefined): TokenUsage | null {
   if (!usage) return null;
   return { inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens };
@@ -25,7 +21,6 @@ export interface OpenAiCompatibleConfig {
   apiKey: string;
   model: string;
   extraHeaders?: Record<string, string>;
-  /** Merged last, so a provider can override any default request field. */
   extraBody?: Record<string, unknown>;
   fetchImpl?: FetchLike;
 }
@@ -35,7 +30,7 @@ const upstreamErrorSchema = z.object({
   message: z.string().nullish(),
 });
 
-// Only the fields we read. A stricter schema would break on harmless provider changes.
+// Only the fields we read.
 const chatResponseSchema = z.object({
   error: upstreamErrorSchema.nullish(),
   choices: z
@@ -50,7 +45,6 @@ const chatResponseSchema = z.object({
   usage: z.object({ prompt_tokens: z.number(), completion_tokens: z.number() }).nullish(),
 });
 
-/** With one of these, an empty answer comes from the prompt or our token limit, not from an outage. */
 const PROMPT_FINISH_REASONS: ReadonlySet<string> = new Set(['length', 'content_filter']);
 
 /** OpenRouter puts the upstream's HTTP status in `code`. Other dialects may put a word there. */
@@ -101,11 +95,10 @@ export class OpenAiCompatibleProvider implements Provider {
     if (error) throw toUpstreamError(error);
 
     const choice = choices?.[0];
-    // The upstream failed half way. Half an answer must not pass for a whole one.
+    // The upstream failed half way through the answer.
     if (choice?.error || choice?.finish_reason === 'error') throw toUpstreamError(choice.error ?? {});
 
     const text = choice?.message?.content ?? '';
-    // finish_reason explains the gap: "length" means reasoning used up the whole token budget.
     const reason = choice?.finish_reason ?? 'unknown';
     if (text.trim() === '') {
       throw new ProviderError('invalid_response', `empty content (finish_reason: ${reason})`, 200, {

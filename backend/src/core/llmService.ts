@@ -7,7 +7,7 @@ import { costUsd, priceKey } from './pricing.ts';
 import type { PriceTable } from './pricing.ts';
 import type { QueueStats, RequestQueue } from './requestQueue.ts';
 
-/** A write normally takes milliseconds. A frozen database would otherwise hold every answer back. */
+/** Caps how long a frozen database can hold an answer back. */
 const STORE_TIMEOUT_MS = 2_000;
 
 export interface LlmServiceDeps {
@@ -16,14 +16,13 @@ export interface LlmServiceDeps {
   queue: RequestQueue;
   store: RequestStore;
   prices: PriceTable;
-  /** Called once per provider. The breaker must not reject: it decides itself what to do without its storage. */
+  /** Called once per provider. The breaker must not reject. */
   createBreaker: (provider: Provider) => CircuitBreaker;
   /** Applies to each provider separately, so the worst case is this times the provider count. */
   attemptTimeoutMs: number;
   maxOutputTokens: number;
-  /** Sees every finished request, stored or not. Must return at once: the caller is waiting. */
+  /** Sees every finished request, stored or not. Must not block. */
   onRecord?: ((record: RequestRecord) => void) | undefined;
-  /** Wall clock, for timestamps only. */
   now?: () => number;
   logError?: (message: string, err: unknown) => void;
 }
@@ -50,7 +49,6 @@ export interface ProviderState {
   breaker: BreakerSnapshot;
 }
 
-/** The caller named a provider that is not configured. */
 export class UnknownProviderError extends Error {
   constructor(names: string[]) {
     super(`unknown providers: ${names.join(', ')}`);
@@ -58,7 +56,6 @@ export class UnknownProviderError extends Error {
   }
 }
 
-/** Durations use a monotonic clock: the wall clock can be set back during a call. */
 function stopwatch(): () => number {
   const startedAt = performance.now();
   return () => Math.round(performance.now() - startedAt);
@@ -71,7 +68,6 @@ interface Route {
 
 interface AttemptOutcome {
   attempt: Attempt;
-  /** Null unless the attempt succeeded. */
   text: string | null;
 }
 
@@ -126,7 +122,6 @@ export class LlmService {
   #selectRoutes(names: string[] | undefined): Route[] {
     if (!names) return this.#routes;
     const unknown = names.filter((name) => !this.#routes.some((route) => route.provider.name === name));
-    // Dropping a misspelled name would let a benchmark quietly measure fewer providers.
     if (unknown.length > 0) throw new UnknownProviderError(unknown);
     return this.#routes.filter((route) => names.includes(route.provider.name));
   }
@@ -139,7 +134,7 @@ export class LlmService {
     }
   }
 
-  /** Observability must not break the product: a store outage costs a record, not the answer. */
+  /** A store outage costs a record, not the answer. */
   async #persist(record: RequestRecord): Promise<boolean> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
@@ -207,7 +202,7 @@ export class LlmService {
   /** Never throws. Settles the breaker exactly once for every request the breaker allowed. */
   async #attempt({ provider, breaker }: Route, prompt: string): Promise<AttemptOutcome> {
     const permit = await breaker.acquire();
-    // From here on, so the latency is the provider's alone and not that of a shared breaker.
+    // Started after acquire(), which can include a round trip to Redis.
     const elapsedMs = stopwatch();
     const base = {
       provider: provider.name,

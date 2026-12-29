@@ -10,7 +10,6 @@ export interface ListOptions {
 }
 
 export interface ListResult {
-  /** Newest first. */
   items: StoredRequest[];
   nextCursor: string | null;
 }
@@ -31,12 +30,11 @@ export class InvalidCursorError extends Error {
 
 export interface RequestStore {
   save(record: RequestRecord): Promise<void>;
-  /** Cursor paging, unlike offsets, does not repeat or miss rows while new ones arrive. */
+  /** Newest first. */
   list(options: ListOptions): Promise<ListResult>;
   stats(options: StatsOptions): Promise<Stats>;
   /** Resolves to the number of deleted records. */
   deleteAll(): Promise<number>;
-  /** Rejects when the store cannot be reached. */
   ping(): Promise<void>;
 }
 
@@ -62,7 +60,7 @@ export function percentile(values: readonly number[], p: number): number | null 
 }
 
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
-const ratio = (part: number, whole: number) => (whole === 0 ? null : part / whole);
+export const ratio = (part: number, whole: number) => (whole === 0 ? null : part / whole);
 const average = (values: readonly number[]) => ratio(sum(values), values.length);
 
 /** For tests and local runs without a database. Nothing survives a restart. */
@@ -75,7 +73,6 @@ export class InMemoryRequestStore implements RequestStore {
     this.#lastId += 1;
     // Zero-padded so that string order matches insertion order.
     const id = String(this.#lastId).padStart(12, '0');
-    // Copied, as a database would, so callers cannot change stored data by accident.
     this.#records.push({ ...structuredClone(record), id });
   }
 
@@ -106,10 +103,8 @@ export class InMemoryRequestStore implements RequestStore {
         failovers: records.filter((record) => record.attemptCount > 1).length,
         avgLatencyMs: average(latencies),
         p95LatencyMs: percentile(latencies, 95),
-        // Unknown values add nothing, so these totals are lower bounds.
         inputTokens: sum(records.map((record) => record.inputTokens ?? 0)),
         outputTokens: sum(records.map((record) => record.outputTokens ?? 0)),
-        // totalTokens is null as soon as either side is unknown.
         requestsWithUnknownTokens: countUnknownTokens(records),
         costUsd: sum(records.map((record) => record.costUsd ?? 0)),
         requestsWithUnknownCost: records.filter((record) => record.costUsd === null).length,
@@ -156,7 +151,6 @@ function providerStats(attempts: readonly Attempt[]): ProviderStats[] {
     .sort((a, b) => (a.provider < b.provider ? -1 : 1));
 }
 
-/** Buckets without requests are left out rather than filled with zeros. */
 function timeline(records: readonly RequestRecord[], bucketMs: number): TimelinePoint[] {
   const bucketOf = (record: RequestRecord) => Math.floor(record.createdAt.getTime() / bucketMs) * bucketMs;
   return [...Map.groupBy(records, bucketOf)]

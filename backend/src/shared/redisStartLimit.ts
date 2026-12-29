@@ -14,8 +14,7 @@ export interface RedisStartLimitOptions {
 /**
  * One sliding window for all instances, because the providers' limits apply to all of them together.
  *
- * Allows every start while Redis is away. The queue still applies the same limit per instance, so
- * the total can then reach the limit times the number of instances.
+ * Allows every start while Redis is away. The queue still applies the limit per instance.
  */
 export class RedisStartLimit implements StartLimit {
   readonly #sharedState: SharedState;

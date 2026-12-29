@@ -16,7 +16,7 @@ export interface AppDeps {
   coordinationStatus: () => CoordinationStatus;
   /** Allows generating, and reading prompts and responses. */
   apiKey: string;
-  /** Allows deleting, and nothing else. */
+  /** Allows deleting only. */
   adminApiKey: string;
   corsOrigins: string[];
   log?: Log;
@@ -26,7 +26,6 @@ export interface AppDeps {
 // Fits the longest prompt even if a client escapes every character as \uXXXX (6 bytes each).
 const BODY_LIMIT = '64kb';
 
-/** Builds the app without listening, so tests can drive it without opening a fixed port. */
 export function createApp(deps: AppDeps): Express {
   const { service, store, coordinationStatus, apiKey, adminApiKey, corsOrigins } = deps;
   const log: Log = deps.log ?? ((message, err) => console.error(message, err));
@@ -41,7 +40,7 @@ export function createApp(deps: AppDeps): Express {
     next();
   });
 
-  /** Liveness: does not touch the database, whose outage a restart of this process cannot fix. */
+  // Liveness. Leaves the database out, because a restart would not fix its outage.
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' });
   });
@@ -57,7 +56,6 @@ export function createApp(deps: AppDeps): Express {
     res.json({ status: 'ready' });
   });
 
-  // The key is checked before the body is parsed, so strangers cannot make us do that work.
   app.post('/api/generate', requireApiKey(apiKey), express.json({ limit: BODY_LIMIT }), async (req, res) => {
     const { record, persisted } = await service.generate(generateBodySchema.parse(req.body));
     const { requestId } = record;
@@ -119,7 +117,7 @@ function toGenerateResponse(record: RequestRecord, persisted: boolean) {
   };
 }
 
-/** Upstream error messages go too: a provider may quote the prompt or account details in them. */
+/** Error messages go too: a provider may quote the prompt in them. */
 function withoutContent({ prompt: _prompt, response: _response, attempts, ...metadata }: StoredRequest) {
   return {
     ...metadata,

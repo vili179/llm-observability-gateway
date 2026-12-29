@@ -19,18 +19,13 @@ export interface Telemetry {
   close: () => Promise<void>;
 }
 
-/**
- * Exports over OTLP, so the choice of backend stays outside the code. The providers are not
- * registered globally, because nothing else in this process should start to emit telemetry.
- * Exports run in the background: a collector that is down costs telemetry, never an answer.
- */
 export function startTelemetry(endpoint: string): Telemetry {
   diag.setLogger(new DiagConsoleLogger(), DiagLogLevel.ERROR);
 
   const base = endpoint.replace(/\/+$/, '');
   const resource = resourceFromAttributes({
     'service.name': 'llm-gateway',
-    // Tells the instances apart: their counters would otherwise overwrite each other.
+    // Without it, the counters of several instances overwrite each other.
     'service.instance.id': randomUUID(),
   });
   const tracerProvider = new TracerProvider({

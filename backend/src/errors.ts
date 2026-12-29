@@ -21,7 +21,6 @@ export class ProviderError extends Error {
   }
 }
 
-/** Maps a provider's non-2xx HTTP status to our error vocabulary. */
 export function classifyHttpStatus(status: number): ErrorType {
   if (status === 401 || status === 403) {
     return 'auth';
@@ -32,28 +31,21 @@ export function classifyHttpStatus(status: number): ErrorType {
   if (status === 429) {
     return 'rate_limited';
   }
-  // Must precede the range check: 408 is also a 4xx.
   if (status === 408 || status === 504) {
     return 'timeout';
   }
   if (status >= 400 && status < 500) {
     return 'bad_request';
   }
-  // Unexpected statuses land here too, so they still count against the provider's breaker.
   return 'server_error';
 }
 
-/**
- * Failures that come from the request say nothing about the provider's health: counting them would
- * let a few bad prompts open the breaker of a healthy provider.
- */
+/** Otherwise a few bad prompts could open the breaker of a healthy provider. */
 export function countsAgainstBreaker(error: ProviderError): boolean {
   return error.type !== 'bad_request' && !error.causedByPrompt;
 }
 
-/** Normalizes anything thrown during a provider call, so callers handle one error shape. */
 export function toProviderError(err: unknown, signal: AbortSignal): ProviderError {
-  // Checked first: a classified error is more specific than the abort state.
   if (err instanceof ProviderError) {
     return err;
   }
